@@ -9941,6 +9941,38 @@
     }, cfgInit.autoSyncSec * 1000);
   }
 })();
+    (function () {
+  const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+  const ORDERS_KEY = "asiatech_ms_uz_orders_v1";
+
+  function loadOneYearOrders() {
+    try {
+      const raw = localStorage.getItem(ORDERS_KEY);
+      const list = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(list)) return [];
+      const cutoff = Date.now() - ONE_YEAR_MS;
+      const filtered = list.filter((item) => {
+        const ts = item && item.createdAt ? new Date(item.createdAt).getTime() : Date.now();
+        return Number.isNaN(ts) ? true : ts >= cutoff;
+      });
+      localStorage.setItem(ORDERS_KEY, JSON.stringify(filtered));
+      return filtered;
+    } catch (e) {
+      console.error("1 yillik buyurtmalarni o‘qishda xato:", e);
+      return [];
+    }
+  }
+
+  window.asiatechSaveOrderOneYear = function (order) {
+    const current = loadOneYearOrders();
+    const record = Object.assign({ createdAt: new Date().toISOString() }, order);
+    current.unshift(record);
+    localStorage.setItem(ORDERS_KEY, JSON.stringify(current));
+    return current;
+  };
+
+  loadOneYearOrders();
+})();
   </script>
 </body>
 </html>
