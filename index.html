@@ -9973,6 +9973,55 @@
 
   loadOneYearOrders();
 })();
+     function getApiUrl() {
+    return (localStorage.getItem("asiatech_ms_uz_api_url_v1") || "").trim();
+  }
+
+  async function pushOneYearOrders() {
+    const url = getApiUrl();
+    if (!url) return;
+    try {
+      await fetch(url, {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "sync", orders: loadOneYearOrders() })
+      });
+    } catch (_) {}
+  }
+
+  async function pullOneYearOrders() {
+    const url = getApiUrl();
+    if (!url) return;
+    try {
+      const res = await fetch(url);
+      const data = await res.json();
+      if (Array.isArray(data.orders)) {
+        const cutoff = Date.now() - ONE_YEAR_MS;
+        const clean = data.orders.filter((item) => {
+          if (!item || typeof item !== "object") return false;
+          const rawDate = item.createdAt || item.date || item.sana;
+          if (!rawDate) return true;
+          const t = new Date(rawDate).getTime();
+          return Number.isNaN(t) ? true : t >= cutoff;
+        });
+        localStorage.setItem(ORDERS_KEY, JSON.stringify(clean));
+        if (typeof window.renderOrders === "function") window.renderOrders();
+      }
+    } catch (_) {}
+  }
+
+  const origSaveOneYear = window.asiatechSaveOrderOneYear;
+  window.asiatechSaveOrderOneYear = async function (order) {
+    const res = typeof origSaveOneYear === "function" ? origSaveOneYear(order) : loadOneYearOrders();
+    await pushOneYearOrders();
+    return res;
+  };
+
+  window.addEventListener("load", () => {
+    pullOneYearOrders();
+  });
+ 
   </script>
 </body>
 </html>
