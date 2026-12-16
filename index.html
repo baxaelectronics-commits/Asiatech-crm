@@ -13056,6 +13056,55 @@
     document.addEventListener("DOMContentLoaded", bootAuth);
   }
 })();
+(function () {
+  if (window.__asiatechAuthBypassReady) return;
+  window.__asiatechAuthBypassReady = true;
+
+  var BLOCKED_IDS = [
+    "asiatech-auth-login-reg-modal",
+    "asiatech-reg-login-box",
+    "asiatech-exact-auth-overlay",
+    "at-auth-user-chip",
+    "at-reg-user-bar",
+    "at-exact-user-badge"
+  ];
+
+  function removeAuthOverlays() {
+    for (var i = 0; i < BLOCKED_IDS.length; i++) {
+      var el = document.getElementById(BLOCKED_IDS[i]);
+      if (el && el.parentNode) {
+        el.parentNode.removeChild(el);
+      }
+    }
+
+    var all = document.querySelectorAll("div, section");
+    for (var j = 0; j < all.length; j++) {
+      var node = all[j];
+      if (!node || node === document.body || node === document.documentElement) continue;
+      var txt = (node.textContent || "").replace(/\s+/g, " ").trim();
+      var hasAuthForm =
+        (txt.indexOf("Login, Parol va Email orqali kirish") !== -1 ||
+          txt.indexOf("ASIA TECH — Kirish va Ro'yxatdan o'tish") !== -1) &&
+        txt.length < 1000;
+
+      if (hasAuthForm) {
+        var target = node;
+        while (target.parentElement && target.parentElement !== document.body) {
+          var pTxt = (target.parentElement.textContent || "").replace(/\s+/g, " ").trim();
+          if (pTxt.length > 1200) break;
+          target = target.parentElement;
+        }
+        target.style.display = "none";
+      }
+    }
+  }
+
+  removeAuthOverlays();
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", removeAuthOverlays);
+  }
+  setInterval(removeAuthOverlays, 500);
+})();
 
   </script>
 </body>
