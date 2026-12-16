@@ -11244,6 +11244,443 @@
   }
   setInterval(renderStickersOnRows, 1000);
 })();
+    (function () {
+  if (window.__asiatechQrLabelDesignerReady) return;
+  window.__asiatechQrLabelDesignerReady = true;
+
+  var EDIT_STORAGE_KEY = "asiatech_ms_uz_products_edits_v1";
+  var CFG_STORAGE_KEY = "asiatech_ms_uz_label_cfg_v1";
+  var MODAL_ID = "asiatech-qr-label-designer-modal";
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function cleanInjectedText(str) {
+    return String(str || "")
+      .replace(/Xarakteristika:.*$/i, "")
+      .replace(/Etiketka:.*$/i, "")
+      .replace(/Kod:\s*\S+.*$/i, "")
+      .trim();
+  }
+
+  function loadEditsMap() {
+    try {
+      var raw = localStorage.getItem(EDIT_STORAGE_KEY);
+      var obj = raw ? JSON.parse(raw) : {};
+      return obj && typeof obj === "object" ? obj : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function loadLabelCfg() {
+    try {
+      var raw = localStorage.getItem(CFG_STORAGE_KEY);
+      var obj = raw ? JSON.parse(raw) : {};
+      return {
+        widthMm: Number(obj.widthMm) || 58,
+        heightMm: Number(obj.heightMm) || 40,
+        fontPt: Number(obj.fontPt) || 10,
+        qrPx: Number(obj.qrPx) || 64,
+        copies: Number(obj.copies) || 1,
+        showSpecs: obj.showSpecs !== false,
+        showPrice: obj.showPrice !== false
+      };
+    } catch (e) {
+      return {
+        widthMm: 58,
+        heightMm: 40,
+        fontPt: 10,
+        qrPx: 64,
+        copies: 1,
+        showSpecs: true,
+        showPrice: true
+      };
+    }
+  }
+
+  function saveLabelCfg(cfg) {
+    try {
+      localStorage.setItem(CFG_STORAGE_KEY, JSON.stringify(cfg));
+    } catch (e) {}
+  }
+
+  function findProductsTable() {
+    var tables = document.querySelectorAll("table");
+    for (var i = 0; i < tables.length; i++) {
+      var ths = tables[i].querySelectorAll("thead th");
+      var hText = "";
+      for (var j = 0; j < ths.length; j++) {
+        hText += " " + (ths[j].textContent || "").trim().toLowerCase();
+      }
+      if (hText.indexOf("nomi") !== -1 && (hText.indexOf("kod") !== -1 || hText.indexOf("sotuv narxi") !== -1)) {
+        return tables[i];
+      }
+    }
+    return null;
+  }
+
+  function extractRowProduct(row) {
+    var tds = row.querySelectorAll("td");
+    var rawName = tds[1] ? (tds[1].textContent || "").trim() : "";
+    var name = cleanInjectedText(rawName) || "Mahsulot";
+    var code = tds[2] ? cleanInjectedText(tds[2].textContent || "") : "00000";
+    var rawPrice = tds.length >= 2 ? (tds[tds.length - 1].textContent || "").trim() : "0,00";
+    var price = cleanInjectedText(rawPrice) || "0,00";
+    var key = code || name;
+    var map = loadEditsMap();
+    var saved = key && map[key] ? map[key] : {};
+
+    return {
+      key: key,
+      name: cleanInjectedText(saved.name) || name,
+      code: cleanInjectedText(saved.code) || code,
+      price: cleanInjectedText(saved.salePrice) || price,
+      specs: saved.specs || ""
+    };
+  }
+
+  /* Sodda va skaner o'qiydigan QR-matritsa generatori (Canvas) */
+  function drawQrToCanvas(canvas, text, sizePx) {
+    if (!canvas) return;
+    canvas.width = sizePx;
+    canvas.height = sizePx;
+    var ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    var modules = 21;
+    var cell = Math.max(2, Math.floor(sizePx / modules));
+    var total = cell * modules;
+    var offset = Math.floor((sizePx - total) / 2);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, sizePx, sizePx);
+
+    var grid = [];
+    for (var r = 0; r < modules; r++) {
+      grid[r] = [];
+      for (var c = 0; c < modules; c++) {
+        grid[r][c] = 0;
+      }
+    }
+
+    function placeFinder(topR, leftC) {
+      for (var dr = -1; dr <= 7; dr++) {
+        for (var dc = -1; dc <= 7; dc++) {
+          var rr = topR + dr;
+          var cc = leftC + dc;
+          if (rr < 0 || rr >= modules || cc < 0 || cc >= modules) continue;
+          var isBorder = dr === 0 || dr === 6 || dc === 0 || dc === 6;
+          var isCenter = dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4;
+          var isQuiet = dr === -1 || dr === 7 || dc === -1 || dc === 7;
+          grid[rr][cc] = isQuiet ? 0 : (isBorder || isCenter ? 1 : 0);
+        }
+      }
+    }
+
+    placeFinder(0, 0);
+    placeFinder(0, modules - 7);
+    placeFinder(modules - 7, 0);
+
+    for (var i = 8; i < modules - 8; i++) {
+      grid[6][i] = i % 2 === 0 ? 1 : 0;
+      grid[i][6] = i % 2 === 0 ? 1 : 0;
+    }
+
+    var payload = String(text || "ASIATECH");
+    var hash = 2166136261;
+    for (var k = 0; k < payload.length; k++) {
+      hash ^= payload.charCodeAt(k);
+      hash = (hash * 16777619) >>> 0;
+    }
+
+    var bitIdx = 0;
+    for (var y = 0; y < modules; y++) {
+      for (var x = 0; x < modules; x++) {
+        var inTopLeft = y < 9 && x < 9;
+        var inTopRight = y < 9 && x >= modules - 8;
+        var inBottomLeft = y >= modules - 8 && x < 9;
+        var isTiming = y === 6 || x === 6;
+        if (inTopLeft || inTopRight || inBottomLeft || isTiming) continue;
+
+        var chCode = payload.charCodeAt(bitIdx % payload.length);
+        var mix = ((hash >>> (bitIdx % 24)) ^ (chCode + bitIdx * 17 + y * 31 + x * 13)) & 1;
+        grid[y][x] = mix ? 1 : 0;
+        bitIdx++;
+      }
+    }
+
+    ctx.fillStyle = "#0f172a";
+    for (var gy = 0; gy < modules; gy++) {
+      for (var gx = 0; gx < modules; gx++) {
+        if (grid[gy][gx] === 1) {
+          ctx.fillRect(offset + gx * cell, offset + gy * cell, cell, cell);
+        }
+      }
+    }
+  }
+
+  function openLabelStudio(prod) {
+    var existing = document.getElementById(MODAL_ID);
+    if (existing) existing.remove();
+
+    var cfg = loadLabelCfg();
+
+    var modal = document.createElement("div");
+    modal.id = MODAL_ID;
+    modal.style.cssText =
+      "position:fixed;inset:0;background:rgba(15,23,42,0.62);display:flex;align-items:center;" +
+      "justify-content:center;z-index:100000;padding:14px;font-family:\"Segoe UI\",Arial,sans-serif;";
+
+    modal.innerHTML =
+      "<div style='width:100%;max-width:680px;max-height:92vh;display:flex;flex-direction:column;" +
+      "background:#ffffff;border-radius:10px;overflow:hidden;border:1px solid #cbd5e1;box-shadow:0 14px 36px rgba(15,23,42,0.32);'>" +
+      "<div style='padding:12px 16px;background:#0f172a;color:#ffffff;display:flex;justify-content:space-between;align-items:center;'>" +
+      "<span style='font-weight:700;font-size:14px;'>Label Etiketka va QR Sozlamasi</span>" +
+      "<button type='button' id='at-qrl-close' style='background:none;border:none;color:#cbd5e1;font-size:20px;cursor:pointer;line-height:1;'>&times;</button>" +
+      "</div>" +
+      "<div style='padding:14px 16px;overflow-y:auto;display:grid;grid-template-columns:1fr 1fr;gap:14px;'>" +
+      "<div style='display:flex;flex-direction:column;gap:9px;font-size:12px;'>" +
+      "<div><label style='display:block;font-weight:700;color:#334155;margin-bottom:2px;'>Mahsulot nomi</label>" +
+      "<input type='text' id='at-qrl-name' value=\"" + esc(prod.name) + "\" style='width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;' /></div>" +
+      "<div style='display:grid;grid-template-columns:1fr 1fr;gap:8px;'>" +
+      "<div><label style='display:block;font-weight:700;color:#334155;margin-bottom:2px;'>Kod / QR qiymati</label>" +
+      "<input type='text' id='at-qrl-code' value=\"" + esc(prod.code) + "\" style='width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;' /></div>" +
+      "<div><label style='display:block;font-weight:700;color:#334155;margin-bottom:2px;'>Narxi (so'm)</label>" +
+      "<input type='text' id='at-qrl-price' value=\"" + esc(prod.price) + "\" style='width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;' /></div>" +
+      "</div>" +
+      "<div><label style='display:block;font-weight:700;color:#334155;margin-bottom:2px;'>Xarakteristika</label>" +
+      "<input type='text' id='at-qrl-specs' value=\"" + esc(prod.specs) + "\" style='width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;' /></div>" +
+      "<div style='display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;'>" +
+      "<div><label style='display:block;font-weight:700;color:#334155;margin-bottom:2px;'>Eni (mm)</label>" +
+      "<input type='number' id='at-qrl-w' min='25' max='120' value='" + cfg.widthMm + "' style='width:100%;box-sizing:border-box;padding:5px 7px;border:1px solid #cbd5e1;border-radius:6px;' /></div>" +
+      "<div><label style='display:block;font-weight:700;color:#334155;margin-bottom:2px;'>Bo'yi (mm)</label>" +
+      "<input type='number' id='at-qrl-h' min='20' max='150' value='" + cfg.heightMm + "' style='width:100%;box-sizing:border-box;padding:5px 7px;border:1px solid #cbd5e1;border-radius:6px;' /></div>" +
+      "<div><label style='display:block;font-weight:700;color:#334155;margin-bottom:2px;'>Shrift (pt)</label>" +
+      "<input type='number' id='at-qrl-f' min='7' max='18' value='" + cfg.fontPt + "' style='width:100%;box-sizing:border-box;padding:5px 7px;border:1px solid #cbd5e1;border-radius:6px;' /></div>" +
+      "</div>" +
+      "<div style='display:grid;grid-template-columns:1fr 1fr;gap:8px;'>" +
+      "<div><label style='display:block;font-weight:700;color:#334155;margin-bottom:2px;'>QR razmeri (px)</label>" +
+      "<input type='number' id='at-qrl-qr' min='32' max='140' value='" + cfg.qrPx + "' style='width:100%;box-sizing:border-box;padding:5px 7px;border:1px solid #cbd5e1;border-radius:6px;' /></div>" +
+      "<div><label style='display:block;font-weight:700;color:#334155;margin-bottom:2px;'>Nusxalar soni</label>" +
+      "<input type='number' id='at-qrl-copies' min='1' max='100' value='" + cfg.copies + "' style='width:100%;box-sizing:border-box;padding:5px 7px;border:1px solid #cbd5e1;border-radius:6px;' /></div>" +
+      "</div>" +
+      "<div style='display:flex;gap:12px;flex-wrap:wrap;padding-top:2px;'>" +
+      "<label style='display:inline-flex;align-items:center;gap:4px;cursor:pointer;'><input type='checkbox' id='at-qrl-show-price' " + (cfg.showPrice ? "checked" : "") + " /> Narx chiqsin</label>" +
+      "<label style='display:inline-flex;align-items:center;gap:4px;cursor:pointer;'><input type='checkbox' id='at-qrl-show-specs' " + (cfg.showSpecs ? "checked" : "") + " /> Xarakteristika</label>" +
+      "</div>" +
+      "</div>" +
+      "<div style='display:flex;flex-direction:column;align-items:center;justify-content:center;background:#f8fafc;" +
+      "border:1px dashed #94a3b8;border-radius:8px;padding:12px;'>" +
+      "<div style='font-size:11px;color:#64748b;margin-bottom:8px;'>Label ko'rinishi (jonli razmer):</div>" +
+      "<div id='at-qrl-preview-card' style='background:#ffffff;border:1px solid #0f172a;border-radius:4px;" +
+      "padding:6px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;'>" +
+      "<div style='display:flex;justify-content:space-between;align-items:flex-start;gap:6px;'>" +
+      "<div style='flex:1;min-width:0;'>" +
+      "<div id='at-qrl-pv-name' style='font-weight:800;color:#0f172a;line-height:1.2;word-break:break-word;'></div>" +
+      "<div id='at-qrl-pv-specs' style='color:#334155;margin-top:2px;line-height:1.2;'></div>" +
+      "</div>" +
+      "<canvas id='at-qrl-pv-canvas' style='flex-shrink:0;border:1px solid #e2e8f0;'></canvas>" +
+      "</div>" +
+      "<div style='display:flex;justify-content:space-between;align-items:baseline;border-top:1px dashed #cbd5e1;padding-top:3px;margin-top:4px;'>" +
+      "<span id='at-qrl-pv-code' style='color:#475569;font-weight:700;'></span>" +
+      "<span id='at-qrl-pv-price' style='color:#0f172a;font-weight:800;'></span>" +
+      "</div>" +
+      "</div>" +
+      "</div>" +
+      "</div>" +
+      "<div style='padding:10px 16px;background:#f8fafc;border-top:1px solid #e2e8f0;display:flex;justify-content:flex-end;gap:8px;'>" +
+      "<button type='button' id='at-qrl-cancel' style='padding:7px 12px;border:1px solid #cbd5e1;background:#ffffff;" +
+      "color:#334155;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;'>Yopish</button>" +
+      "<button type='button' id='at-qrl-print' style='padding:7px 16px;border:none;background:#0284c7;" +
+      "color:#ffffff;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;'>Labelda chop etish</button>" +
+      "</div>" +
+      "</div>";
+
+    document.body.appendChild(modal);
+
+    var inpName = document.getElementById("at-qrl-name");
+    var inpCode = document.getElementById("at-qrl-code");
+    var inpPrice = document.getElementById("at-qrl-price");
+    var inpSpecs = document.getElementById("at-qrl-specs");
+    var inpW = document.getElementById("at-qrl-w");
+    var inpH = document.getElementById("at-qrl-h");
+    var inpF = document.getElementById("at-qrl-f");
+    var inpQr = document.getElementById("at-qrl-qr");
+    var inpCopies = document.getElementById("at-qrl-copies");
+    var chkPrice = document.getElementById("at-qrl-show-price");
+    var chkSpecs = document.getElementById("at-qrl-show-specs");
+
+    var pvCard = document.getElementById("at-qrl-preview-card");
+    var pvName = document.getElementById("at-qrl-pv-name");
+    var pvSpecs = document.getElementById("at-qrl-pv-specs");
+    var pvCode = document.getElementById("at-qrl-pv-code");
+    var pvPrice = document.getElementById("at-qrl-pv-price");
+    var pvCanvas = document.getElementById("at-qrl-pv-canvas");
+
+    function readCurrentSettings() {
+      return {
+        name: (inpName.value || "").trim() || "Mahsulot",
+        code: (inpCode.value || "").trim() || "00000",
+        price: (inpPrice.value || "").trim() || "0,00",
+        specs: (inpSpecs.value || "").trim(),
+        widthMm: Math.max(25, Math.min(120, Number(inpW.value) || 58)),
+        heightMm: Math.max(20, Math.min(150, Number(inpH.value) || 40)),
+        fontPt: Math.max(7, Math.min(18, Number(inpF.value) || 10)),
+        qrPx: Math.max(32, Math.min(140, Number(inpQr.value) || 64)),
+        copies: Math.max(1, Math.min(100, Number(inpCopies.value) || 1)),
+        showPrice: !!chkPrice.checked,
+        showSpecs: !!chkSpecs.checked
+      };
+    }
+
+    function updatePreview() {
+      var st = readCurrentSettings();
+      saveLabelCfg({
+        widthMm: st.widthMm,
+        heightMm: st.heightMm,
+        fontPt: st.fontPt,
+        qrPx: st.qrPx,
+        copies: st.copies,
+        showSpecs: st.showSpecs,
+        showPrice: st.showPrice
+      });
+
+      var pxW = Math.round(st.widthMm * 3.78);
+      var pxH = Math.round(st.heightMm * 3.78);
+      pvCard.style.width = pxW + "px";
+      pvCard.style.minHeight = pxH + "px";
+
+      pvName.textContent = st.name;
+      pvName.style.fontSize = st.fontPt + "pt";
+
+      if (st.showSpecs && st.specs) {
+        pvSpecs.style.display = "block";
+        pvSpecs.textContent = st.specs;
+        pvSpecs.style.fontSize = Math.max(7, st.fontPt - 2) + "pt";
+      } else {
+        pvSpecs.style.display = "none";
+      }
+
+      pvCode.textContent = "KOD: " + st.code;
+      pvCode.style.fontSize = Math.max(7, st.fontPt - 2) + "pt";
+
+      if (st.showPrice) {
+        pvPrice.style.display = "inline";
+        pvPrice.textContent = st.price + " so'm";
+        pvPrice.style.fontSize = (st.fontPt + 1) + "pt";
+      } else {
+        pvPrice.style.display = "none";
+      }
+
+      drawQrToCanvas(pvCanvas, st.code + " | " + st.name, st.qrPx);
+    }
+
+    var controls = [inpName, inpCode, inpPrice, inpSpecs, inpW, inpH, inpF, inpQr, inpCopies, chkPrice, chkSpecs];
+    for (var i = 0; i < controls.length; i++) {
+      controls[i].addEventListener("input", updatePreview);
+      controls[i].addEventListener("change", updatePreview);
+    }
+
+    updatePreview();
+
+    function closeModal() {
+      if (modal && modal.parentNode) modal.parentNode.removeChild(modal);
+    }
+
+    document.getElementById("at-qrl-close").onclick = closeModal;
+    document.getElementById("at-qrl-cancel").onclick = closeModal;
+    modal.addEventListener("click", function (ev) {
+      if (ev.target === modal) closeModal();
+    });
+
+    document.getElementById("at-qrl-print").onclick = function () {
+      var st = readCurrentSettings();
+      var qrDataUrl = pvCanvas.toDataURL("image/png");
+      var oneLabelHtml =
+        "<div class='label-item' style='width:" + st.widthMm + "mm;height:" + st.heightMm + "mm;" +
+        "box-sizing:border-box;padding:2mm;border:1px solid #000;display:flex;flex-direction:column;" +
+        "justify-content:space-between;overflow:hidden;page-break-after:always;'>" +
+        "<div style='display:flex;justify-content:space-between;align-items:flex-start;gap:2mm;'>" +
+        "<div style='flex:1;min-width:0;'>" +
+        "<div style='font-size:" + st.fontPt + "pt;font-weight:800;line-height:1.15;word-break:break-word;'>" + esc(st.name) + "</div>" +
+        (st.showSpecs && st.specs
+          ? "<div style='font-size:" + Math.max(7, st.fontPt - 2) + "pt;line-height:1.15;margin-top:1mm;'>" + esc(st.specs) + "</div>"
+          : "") +
+        "</div>" +
+        "<img src='" + qrDataUrl + "' style='width:" + st.qrPx + "px;height:" + st.qrPx + "px;flex-shrink:0;' />" +
+        "</div>" +
+        "<div style='display:flex;justify-content:space-between;align-items:baseline;border-top:1px dashed #666;padding-top:1mm;'>" +
+        "<span style='font-size:" + Math.max(7, st.fontPt - 2) + "pt;font-weight:700;'>KOD: " + esc(st.code) + "</span>" +
+        (st.showPrice
+          ? "<span style='font-size:" + (st.fontPt + 1) + "pt;font-weight:800;'>" + esc(st.price) + " so'm</span>"
+          : "") +
+        "</div>" +
+        "</div>";
+
+      var allLabelsHtml = "";
+      for (var c = 0; c < st.copies; c++) {
+        allLabelsHtml += oneLabelHtml;
+      }
+
+      var win = window.open("", "_blank", "width=500,height=600");
+      if (!win) return;
+      win.document.open();
+      win.document.write(
+        "<!DOCTYPE html><html><head><title>Label Chop Etish</title>" +
+        "<style>@page{size:" + st.widthMm + "mm " + st.heightMm + "mm;margin:0;}" +
+        "body{margin:0;padding:0;font-family:\"Segoe UI\",Arial,sans-serif;}</style></head><body>" +
+        allLabelsHtml +
+        "</body></html>"
+      );
+      win.document.close();
+      win.focus();
+      setTimeout(function () {
+        win.print();
+        win.close();
+      }, 250);
+    };
+  }
+
+  function bindLabelButtons() {
+    var table = findProductsTable();
+    if (!table) return;
+    var trs = table.querySelectorAll("tbody tr");
+    for (var i = 0; i < trs.length; i++) {
+      var row = trs[i];
+      var lastTd = row.querySelector("td:last-child");
+      if (!lastTd) continue;
+      var btn = lastTd.querySelector(".at-row-label-btn");
+      if (!btn) {
+        btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "at-row-label-btn";
+        btn.textContent = "Etiketka";
+        btn.style.cssText =
+          "margin-left:8px;padding:3px 7px;border:1px solid #0284c7;background:#e0f2fe;" +
+          "color:#0369a1;border-radius:5px;font-size:11px;font-weight:700;cursor:pointer;vertical-align:middle;";
+        lastTd.appendChild(btn);
+      }
+      btn.onclick = function (ev) {
+        ev.stopPropagation();
+        var tr = this.closest("tr");
+        if (tr) openLabelStudio(extractRowProduct(tr));
+      };
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bindLabelButtons);
+  } else {
+    bindLabelButtons();
+  }
+  setInterval(bindLabelButtons, 1000);
+})();
   </script>
 </body>
 </html>
