@@ -12452,6 +12452,486 @@
   }
   setInterval(injectPassportLookupUi, 1200);
 })();
+(function () {
+  if (window.__asiatechPaymentHistoryReturnReady) return;
+  window.__asiatechPaymentHistoryReturnReady = true;
+
+  var PAY_HISTORY_KEY = "asiatech_ms_uz_payment_history_v1";
+  var ORDERS_KEY = "asiatech_ms_uz_orders_v1";
+  var RETURN_MODAL_ID = "asiatech-return-note-modal";
+  var HISTORY_PANEL_ID = "asiatech-payment-history-panel";
+  var isHistoryTabActive = false;
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function cleanClientName(str) {
+    return String(str || "")
+      .replace(/Qarz sababi:.*$/i, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function parseSum(str) {
+    var s = String(str || "0")
+      .replace(/\s+/g, "")
+      .replace(/so'm/gi, "")
+      .replace(/,/g, ".");
+    var n = parseFloat(s);
+    return isNaN(n) ? 0 : n;
+  }
+
+  function formatInt(num) {
+    var val = Math.round(Number(num) || 0);
+    return String(val).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  }
+
+  function getTodayIsoDate() {
+    var d = new Date();
+    var yyyy = d.getFullYear();
+    var mm = String(d.getMonth() + 1).padStart(2, "0");
+    var dd = String(d.getDate()).padStart(2, "0");
+    return yyyy + "-" + mm + "-" + dd;
+  }
+
+  function getPlusDaysIsoDate(days) {
+    var d = new Date(Date.now() + (Number(days) || 7) * 24 * 60 * 60 * 1000);
+    var yyyy = d.getFullYear();
+    var mm = String(d.getMonth() + 1).padStart(2, "0");
+    var dd = String(d.getDate()).padStart(2, "0");
+    return yyyy + "-" + mm + "-" + dd;
+  }
+
+  function getNowDateTimeStr() {
+    var d = new Date();
+    var dd = String(d.getDate()).padStart(2, "0");
+    var mm = String(d.getMonth() + 1).padStart(2, "0");
+    var yyyy = d.getFullYear();
+    var hh = String(d.getHours()).padStart(2, "0");
+    var min = String(d.getMinutes()).padStart(2, "0");
+    return dd + "." + mm + "." + yyyy + " " + hh + ":" + min;
+  }
+
+  function loadHistory() {
+    try {
+      var raw = localStorage.getItem(PAY_HISTORY_KEY);
+      var arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveHistory(arr) {
+    try {
+      localStorage.setItem(PAY_HISTORY_KEY, JSON.stringify(arr));
+    } catch (e) {}
+  }
+
+  function getClientRemainingDebtFromOrders(clientName) {
+    var target = cleanClientName(clientName).toLowerCase();
+    if (!target) return 0;
+    try {
+      var raw = localStorage.getItem(ORDERS_KEY);
+      var orders = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(orders)) return 0;
+      var sum = 0;
+      for (var i = 0; i < orders.length; i++) {
+        var o = orders[i];
+        if (!o) continue;
+        var oc = cleanClientName(o.client || "").toLowerCase();
+        if (oc && (oc.indexOf(target) !== -1 || target.indexOf(oc) !== -1)) {
+          sum += Math.max(0, parseSum(o.total) - parseSum(o.paid));
+        }
+      }
+      return sum;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  function recordPaymentEntry(entry) {
+    var list = loadHistory();
+    list.unshift({
+      id: "PAY-" + Date.now(),
+      paidAt: entry.paidAt || getNowDateTimeStr(),
+      client: cleanClientName(entry.client) || "Mijoz",
+      phone: String(entry.phone || "").trim(),
+      amount: Number(entry.amount) || 0,
+      remainingDebt: Number(entry.remainingDebt) || 0,
+      returnDate: entry.returnDate || getPlusDaysIsoDate(7),
+      returnNote: String(entry.returnNote || "Qarz qaytnomasi").trim()
+    });
+    saveHistory(list);
+  }
+
+  function printReturnReceipt(rec) {
+    var win = window.open("", "_blank", "width=360,height=540");
+    if (!win) return;
+    win.document.open();
+    win.document.write(
+      "<!DOCTYPE html><html><head><title>Qaytnoma</title>" +
+      "<style>body{width:58mm;margin:0 auto;padding:8px;font-family:\"Segoe UI\",Arial,sans-serif;font-size:11px;color:#000;}" +
+      ".line{border-top:1px dashed #000;margin:6px 0;padding-top:6px;}@page{size:58mm auto;margin:0;}</style></head><body>" +
+      "<div style='text-align:center;font-weight:800;font-size:13px;'>ASIATECH QAYTNOMASI</div>" +
+      "<div style='text-align:center;font-size:10px;'>Uzun tumani ASIA TECH</div>" +
+      "<div class='line'>" +
+      "<div><b>Mijoz:</b> " + esc(rec.client) + "</div>" +
+      (rec.phone ? "<div><b>Tel:</b> " + esc(rec.phone) + "</div>" : "") +
+      "<div><b>To'lov vaqti:</b> " + esc(rec.paidAt) + "</div>" +
+      "<div><b>To'langan summa:</b> " + esc(formatInt(rec.amount)) + " so'm</div>" +
+      "<div><b>Qolgan qarz:</b> " + esc(formatInt(rec.remainingDebt)) + " so'm</div>" +
+      "</div>" +
+      "<div class='line' style='background:#f3f4f6;padding:6px;border-radius:4px;'>" +
+      "<div><b>Qaytnoma sanasi:</b> " + esc(rec.returnDate) + "</div>" +
+      "<div><b>Izoh:</b> " + esc(rec.returnNote || "Qarz qaytnomasi") + "</div>" +
+      "</div>" +
+      "<div style='text-align:center;margin-top:10px;font-size:10px;'>Imzo: _______________</div>" +
+      "</body></html>"
+    );
+    win.document.close();
+    win.focus();
+    setTimeout(function () {
+      win.print();
+      win.close();
+    }, 250);
+  }
+
+  function openReturnScheduleModal(preClient, prePhone, preAmount, editId) {
+    var existing = document.getElementById(RETURN_MODAL_ID);
+    if (existing) existing.remove();
+
+    var historyArr = loadHistory();
+    var existingRec = null;
+    if (editId) {
+      for (var i = 0; i < historyArr.length; i++) {
+        if (historyArr[i].id === editId) {
+          existingRec = historyArr[i];
+          break;
+        }
+      }
+    }
+
+    var clientVal = existingRec ? existingRec.client : (preClient || "");
+    var phoneVal = existingRec ? existingRec.phone : (prePhone || "");
+    var amountVal = existingRec ? existingRec.amount : (Number(preAmount) || 0);
+    var returnDateVal = existingRec ? existingRec.returnDate : getPlusDaysIsoDate(7);
+    var returnNoteVal = existingRec ? existingRec.returnNote : "Qolgan qarzni qaytarish sanasi";
+
+    var modal = document.createElement("div");
+    modal.id = RETURN_MODAL_ID;
+    modal.style.cssText =
+      "position:fixed;inset:0;background:rgba(15,23,42,0.62);display:flex;align-items:center;" +
+      "justify-content:center;z-index:100000;padding:14px;font-family:\"Segoe UI\",Arial,sans-serif;";
+
+    modal.innerHTML =
+      "<div style='width:100%;max-width:460px;background:#ffffff;border-radius:10px;" +
+      "overflow:hidden;border:1px solid #cbd5e1;box-shadow:0 14px 36px rgba(15,23,42,0.3);'>" +
+      "<div style='padding:12px 16px;background:#0f172a;color:#ffffff;display:flex;justify-content:space-between;align-items:center;'>" +
+      "<span style='font-weight:700;font-size:14px;'>To'lov va Qaytnoma sanasini belgilash</span>" +
+      "<button type='button' id='at-rn-x' style='background:none;border:none;color:#cbd5e1;font-size:20px;cursor:pointer;'>&times;</button>" +
+      "</div>" +
+      "<div style='padding:14px 16px;display:flex;flex-direction:column;gap:9px;font-size:12px;'>" +
+      "<div style='display:grid;grid-template-columns:1fr 1fr;gap:8px;'>" +
+      "<div><label style='display:block;font-weight:700;color:#334155;margin-bottom:2px;'>Mijoz ismi</label>" +
+      "<input type='text' id='at-rn-client' value=\"" + esc(clientVal) + "\" style='width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;' /></div>" +
+      "<div><label style='display:block;font-weight:700;color:#334155;margin-bottom:2px;'>Telefon</label>" +
+      "<input type='text' id='at-rn-phone' value=\"" + esc(phoneVal) + "\" style='width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;' /></div>" +
+      "</div>" +
+      "<div style='display:grid;grid-template-columns:1fr 1fr;gap:8px;'>" +
+      "<div><label style='display:block;font-weight:700;color:#334155;margin-bottom:2px;'>To'langan summa (so'm)</label>" +
+      "<input type='number' id='at-rn-amount' min='0' value='" + Math.max(0, Math.round(amountVal)) + "' style='width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;' /></div>" +
+      "<div><label style='display:block;font-weight:700;color:#b45309;margin-bottom:2px;'>Qaysi sanaga qaytnoma?</label>" +
+      "<input type='date' id='at-rn-date' value=\"" + esc(returnDateVal) + "\" style='width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #0284c7;border-radius:6px;font-weight:700;' /></div>" +
+      "</div>" +
+      "<div><label style='display:block;font-weight:700;color:#334155;margin-bottom:2px;'>Qaytnoma izohi / sharti</label>" +
+      "<input type='text' id='at-rn-note' value=\"" + esc(returnNoteVal) + "\" style='width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;' /></div>" +
+      "</div>" +
+      "<div style='padding:10px 16px;background:#f8fafc;border-top:1px solid #e2e8f0;display:flex;justify-content:flex-end;gap:8px;'>" +
+      "<button type='button' id='at-rn-cancel' style='padding:7px 12px;border:1px solid #cbd5e1;background:#fff;color:#334155;border-radius:6px;font-weight:600;cursor:pointer;'>Yopish</button>" +
+      "<button type='button' id='at-rn-save' style='padding:7px 14px;border:none;background:#16a34a;color:#fff;border-radius:6px;font-weight:700;cursor:pointer;'>Saqlash va Tarixga qo'shish</button>" +
+      "</div>" +
+      "</div>";
+
+    document.body.appendChild(modal);
+
+    function closeRn() {
+      if (modal && modal.parentNode) modal.parentNode.removeChild(modal);
+    }
+
+    document.getElementById("at-rn-x").onclick = closeRn;
+    document.getElementById("at-rn-cancel").onclick = closeRn;
+    modal.addEventListener("click", function (ev) {
+      if (ev.target === modal) closeRn();
+    });
+
+    document.getElementById("at-rn-save").onclick = function () {
+      var cName = cleanClientName(document.getElementById("at-rn-client").value) || "Mijoz";
+      var pNum = (document.getElementById("at-rn-phone").value || "").trim();
+      var amt = Math.max(0, Number(document.getElementById("at-rn-amount").value) || 0);
+      var rDate = document.getElementById("at-rn-date").value || getPlusDaysIsoDate(7);
+      var rNote = (document.getElementById("at-rn-note").value || "").trim() || "Qarz qaytnomasi";
+      var remDebt = getClientRemainingDebtFromOrders(cName);
+
+      if (existingRec) {
+        var arr = loadHistory();
+        for (var j = 0; j < arr.length; j++) {
+          if (arr[j].id === existingRec.id) {
+            arr[j].client = cName;
+            arr[j].phone = pNum;
+            arr[j].amount = amt;
+            arr[j].returnDate = rDate;
+            arr[j].returnNote = rNote;
+            arr[j].remainingDebt = remDebt;
+            break;
+          }
+        }
+        saveHistory(arr);
+      } else {
+        recordPaymentEntry({
+          paidAt: getNowDateTimeStr(),
+          client: cName,
+          phone: pNum,
+          amount: amt,
+          remainingDebt: remDebt,
+          returnDate: rDate,
+          returnNote: rNote
+        });
+      }
+
+      closeRn();
+      renderPaymentHistoryPanel();
+    };
+  }
+
+  function renderPaymentHistoryPanel() {
+    var panel = document.getElementById(HISTORY_PANEL_ID);
+    if (!panel) return;
+
+    var filterDateEl = document.getElementById("at-ph-filter-date");
+    var filterClientEl = document.getElementById("at-ph-filter-client");
+    var filterDate = filterDateEl ? filterDateEl.value : "";
+    var filterClient = filterClientEl ? (filterClientEl.value || "").trim().toLowerCase() : "";
+
+    var list = loadHistory();
+    var filtered = [];
+    var totalPaid = 0;
+
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      var matchDate = !filterDate || item.returnDate === filterDate || (item.paidAt || "").indexOf(filterDate) !== -1;
+      var matchClient = !filterClient || (item.client || "").toLowerCase().indexOf(filterClient) !== -1 || (item.phone || "").indexOf(filterClient) !== -1;
+      if (matchDate && matchClient) {
+        filtered.push(item);
+        totalPaid += Number(item.amount) || 0;
+      }
+    }
+
+    var tbody = document.getElementById("at-ph-tbody");
+    var sumEl = document.getElementById("at-ph-total-sum");
+    if (sumEl) sumEl.textContent = formatInt(totalPaid) + " so'm";
+    if (!tbody) return;
+
+    if (!filtered.length) {
+      tbody.innerHTML =
+        "<tr><td colspan='7' style='padding:16px;text-align:center;color:#64748b;'>" +
+        "Tanlangan sana yoki mijoz bo'yicha to'lov tarixi / qaytnoma topilmadi." +
+        "</td></tr>";
+      return;
+    }
+
+    var html = "";
+    for (var j = 0; j < filtered.length; j++) {
+      var r = filtered[j];
+      html +=
+        "<tr>" +
+        "<td style='padding:8px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#334155;'>" + esc(r.paidAt) + "</td>" +
+        "<td style='padding:8px;border-bottom:1px solid #e2e8f0;font-size:12px;font-weight:700;color:#0f172a;'>" +
+        esc(r.client) +
+        (r.phone ? "<div style='font-size:11px;color:#64748b;font-weight:400;'>" + esc(r.phone) + "</div>" : "") +
+        "</td>" +
+        "<td style='padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;font-size:12px;font-weight:700;color:#16a34a;'>" +
+        esc(formatInt(r.amount)) + " so'm</td>" +
+        "<td style='padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;font-size:12px;font-weight:700;color:#b91c1c;'>" +
+        esc(formatInt(r.remainingDebt)) + " so'm</td>" +
+        "<td style='padding:8px;border-bottom:1px solid #e2e8f0;font-size:12px;'>" +
+        "<span style='display:inline-block;padding:2px 8px;border-radius:5px;background:#fef3c7;color:#b45309;font-weight:700;'>" +
+        esc(r.returnDate || "-") + "</span></td>" +
+        "<td style='padding:8px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#334155;'>" + esc(r.returnNote || "") + "</td>" +
+        "<td style='padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;white-space:nowrap;'>" +
+        "<button type='button' class='at-ph-edit-btn' data-id='" + esc(r.id) + "' " +
+        "style='padding:4px 8px;border:1px solid #0284c7;background:#e0f2fe;color:#0369a1;border-radius:5px;font-size:11px;font-weight:700;cursor:pointer;margin-right:4px;'>Sana / Qaytnoma</button>" +
+        "<button type='button' class='at-ph-print-btn' data-id='" + esc(r.id) + "' " +
+        "style='padding:4px 8px;border:none;background:#0f172a;color:#ffffff;border-radius:5px;font-size:11px;font-weight:700;cursor:pointer;'>Chop etish</button>" +
+        "</td>" +
+        "</tr>";
+    }
+    tbody.innerHTML = html;
+
+    var editBtns = tbody.querySelectorAll(".at-ph-edit-btn");
+    for (var eBtn = 0; eBtn < editBtns.length; eBtn++) {
+      editBtns[eBtn].onclick = function () {
+        openReturnScheduleModal("", "", 0, this.getAttribute("data-id"));
+      };
+    }
+
+    var printBtns = tbody.querySelectorAll(".at-ph-print-btn");
+    for (var pBtn = 0; pBtn < printBtns.length; pBtn++) {
+      printBtns[pBtn].onclick = function () {
+        var id = this.getAttribute("data-id");
+        var all = loadHistory();
+        for (var k = 0; k < all.length; k++) {
+          if (all[k].id === id) {
+            printReturnReceipt(all[k]);
+            break;
+          }
+        }
+      };
+    }
+  }
+
+  function findCrmSectionAnchor() {
+    var nodes = document.querySelectorAll("div, h1, h2, h3, span");
+    for (var i = 0; i < nodes.length; i++) {
+      var t = (nodes[i].textContent || "").trim();
+      if (t.indexOf("CRM — Mijozlar qarzdorligi") !== -1 && t.length < 90) {
+        return nodes[i].parentElement || nodes[i];
+      }
+    }
+    return null;
+  }
+
+  function toggleHistoryView(showHistory) {
+    isHistoryTabActive = Boolean(showHistory);
+    var anchor = findCrmSectionAnchor();
+    if (!anchor || !anchor.parentElement) return;
+
+    var container = anchor.parentElement;
+    var panel = document.getElementById(HISTORY_PANEL_ID);
+
+    if (!panel) {
+      panel = document.createElement("div");
+      panel.id = HISTORY_PANEL_ID;
+      panel.style.cssText =
+        "margin-top:12px;background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;" +
+        "padding:14px;box-shadow:0 4px 14px rgba(15,23,42,0.06);display:none;";
+
+      panel.innerHTML =
+        "<div style='display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;'>" +
+        "<div style='font-size:15px;font-weight:800;color:#0f172a;'>To'lovlar tarixi va Qaytnoma sanasi</div>" +
+        "<div style='display:flex;align-items:center;gap:8px;flex-wrap:wrap;'>" +
+        "<input type='date' id='at-ph-filter-date' style='padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;' />" +
+        "<input type='text' id='at-ph-filter-client' placeholder='Mijoz yoki telefon...' style='padding:6px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;' />" +
+        "<button type='button' id='at-ph-reset' style='padding:6px 10px;border:1px solid #cbd5e1;background:#f8fafc;color:#334155;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;'>Barchasi</button>" +
+        "<button type='button' id='at-ph-add-return' style='padding:6px 12px;border:none;background:#0284c7;color:#ffffff;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;'>+ Qaytnoma sanasi qo'shish</button>" +
+        "<span style='padding:6px 10px;border-radius:6px;background:#dcfce7;color:#15803d;font-weight:800;font-size:12px;'>Jami to'langan: <span id='at-ph-total-sum'>0 so'm</span></span>" +
+        "</div>" +
+        "</div>" +
+        "<div style='overflow-x:auto;border:1px solid #e2e8f0;border-radius:8px;'>" +
+        "<table style='width:100%;border-collapse:collapse;'>" +
+        "<thead><tr style='background:#f8fafc;color:#475569;font-size:11px;text-align:left;'>" +
+        "<th style='padding:8px;'>To'lov sanasi</th>" +
+        "<th style='padding:8px;'>Mijoz</th>" +
+        "<th style='padding:8px;text-align:right;'>To'langan summa</th>" +
+        "<th style='padding:8px;text-align:right;'>Qolgan qarz</th>" +
+        "<th style='padding:8px;'>Qaytnoma sanasi</th>" +
+        "<th style='padding:8px;'>Qaytnoma izohi</th>" +
+        "<th style='padding:8px;text-align:right;'>Amallar</th>" +
+        "</tr></thead>" +
+        "<tbody id='at-ph-tbody'></tbody>" +
+        "</table>" +
+        "</div>";
+
+      anchor.parentNode.insertBefore(panel, anchor.nextSibling);
+
+      document.getElementById("at-ph-filter-date").onchange = renderPaymentHistoryPanel;
+      document.getElementById("at-ph-filter-client").oninput = renderPaymentHistoryPanel;
+      document.getElementById("at-ph-reset").onclick = function () {
+        document.getElementById("at-ph-filter-date").value = "";
+        document.getElementById("at-ph-filter-client").value = "";
+        renderPaymentHistoryPanel();
+      };
+      document.getElementById("at-ph-add-return").onclick = function () {
+        openReturnScheduleModal("", "", 0, "");
+      };
+    }
+
+    var children = container.children;
+    for (var c = 0; c < children.length; c++) {
+      var ch = children[c];
+      if (ch === panel) continue;
+      if (ch.contains(anchor) || ch === anchor) {
+        ch.style.display = isHistoryTabActive ? "none" : "";
+      } else if (isHistoryTabActive) {
+        if (!ch.getAttribute("data-at-was-display")) {
+          ch.setAttribute("data-at-was-display", ch.style.display || "default");
+        }
+        ch.style.display = "none";
+      } else if (ch.getAttribute("data-at-was-display")) {
+        var prevDisp = ch.getAttribute("data-at-was-display");
+        ch.style.display = prevDisp === "default" ? "" : prevDisp;
+      }
+    }
+
+    panel.style.display = isHistoryTabActive ? "block" : "none";
+    if (isHistoryTabActive) {
+      renderPaymentHistoryPanel();
+    }
+  }
+
+  document.addEventListener("click", function (e) {
+    var target = e.target && e.target.closest ? e.target.closest("a, button, div, span") : null;
+    if (!target) return;
+    var txt = (target.textContent || "").trim();
+
+    if (txt === "To'lovlar tarixi") {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleHistoryView(true);
+      return;
+    }
+
+    if (txt === "Qarzdor mijozlar") {
+      toggleHistoryView(false);
+      return;
+    }
+
+    if (txt === "To'lovni o'tkazish" || txt === "Qayta saqlash") {
+      var modal = target.closest("div[style*='position:fixed']");
+      if (modal) {
+        var inputs = modal.querySelectorAll("input");
+        var cName = "";
+        var pNum = "";
+        var amt = 0;
+        for (var i = 0; i < inputs.length; i++) {
+          var v = (inputs[i].value || "").trim();
+          var ph = (inputs[i].getAttribute("placeholder") || "").toLowerCase();
+          if (inputs[i].type === "number" && !amt) {
+            amt = parseSum(v);
+          } else if (!cName && v && ph.indexOf("telefon") === -1 && v.indexOf("+998") !== 0) {
+            cName = cleanClientName(v);
+          } else if (!pNum && (v.indexOf("+998") !== -1 || ph.indexOf("telefon") !== -1)) {
+            pNum = v;
+          }
+        }
+        if (amt > 0) {
+          setTimeout(function () {
+            openReturnScheduleModal(cName, pNum, amt, "");
+          }, 180);
+        }
+      }
+    }
+  }, true);
+
+  window.asiatechOpenPaymentHistory = function () {
+    toggleHistoryView(true);
+  };
+})();
 
   </script>
 </body>
