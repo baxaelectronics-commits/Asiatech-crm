@@ -13401,6 +13401,291 @@
     setHistoryMode(true);
   };
 })();
+(function () {
+  if (window.__asiatechLoginEmailAuthReady) return;
+  window.__asiatechLoginEmailAuthReady = true;
+
+  var USERS_KEY = "asiatech_ms_uz_auth_users_v1";
+  var SESSION_KEY = "asiatech_ms_uz_auth_session_v1";
+  var AUTH_MODAL_ID = "asiatech-auth-login-reg-modal";
+  var currentMode = "login";
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function simpleHash(str) {
+    var s = String(str || "");
+    var h = 2166136261;
+    for (var i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return "h_" + (h >>> 0).toString(16);
+  }
+
+  function loadUsers() {
+    try {
+      var raw = localStorage.getItem(USERS_KEY);
+      var arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveUsers(arr) {
+    try {
+      localStorage.setItem(USERS_KEY, JSON.stringify(arr));
+    } catch (e) {}
+  }
+
+  function getSession() {
+    try {
+      var raw = localStorage.getItem(SESSION_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function setSession(sess) {
+    try {
+      if (sess) {
+        localStorage.setItem(SESSION_KEY, JSON.stringify(sess));
+      } else {
+        localStorage.removeItem(SESSION_KEY);
+      }
+    } catch (e) {}
+  }
+
+  function isValidEmail(email) {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(email || "").trim());
+  }
+
+  function injectLogoutChip(sess) {
+    if (!sess || !sess.login) return;
+    if (document.getElementById("at-auth-user-chip")) return;
+
+    var chip = document.createElement("div");
+    chip.id = "at-auth-user-chip";
+    chip.style.cssText =
+      "position:fixed;bottom:14px;right:14px;z-index:99998;display:inline-flex;align-items:center;" +
+      "gap:8px;padding:6px 10px;border-radius:8px;background:#0f172a;color:#ffffff;" +
+      "border:1px solid #38bdf8;box-shadow:0 6px 18px rgba(15,23,42,0.25);font-size:11px;" +
+      "font-family:\"Segoe UI\",Arial,sans-serif;";
+
+    chip.innerHTML =
+      "<span><b>" + esc(sess.login) + "</b>" + (sess.email ? " (" + esc(sess.email) + ")" : "") + "</span>" +
+      "<button type='button' id='at-auth-logout-btn' " +
+      "style='padding:3px 8px;border:none;border-radius:5px;background:#ef4444;color:#ffffff;font-weight:700;cursor:pointer;font-size:11px;'>Chiqish</button>";
+
+    document.body.appendChild(chip);
+
+    document.getElementById("at-auth-logout-btn").onclick = function () {
+      setSession(null);
+      if (chip && chip.parentNode) chip.parentNode.removeChild(chip);
+      openAuthModal("login");
+    };
+  }
+
+  function openAuthModal(mode) {
+    currentMode = mode === "register" ? "register" : "login";
+    var existing = document.getElementById(AUTH_MODAL_ID);
+    if (existing) existing.remove();
+
+    var overlay = document.createElement("div");
+    overlay.id = AUTH_MODAL_ID;
+    overlay.style.cssText =
+      "position:fixed;inset:0;background:rgba(15,23,42,0.78);backdrop-filter:blur(3px);" +
+      "display:flex;align-items:center;justify-content:center;z-index:100005;padding:16px;" +
+      "font-family:\"Segoe UI\",Arial,sans-serif;";
+
+    overlay.innerHTML =
+      "<div style='width:100%;max-width:420px;background:#ffffff;border-radius:12px;" +
+      "overflow:hidden;border:1px solid #cbd5e1;box-shadow:0 20px 48px rgba(15,23,42,0.4);'>" +
+      "<div style='padding:14px 18px;background:linear-gradient(135deg,#0f172a 0%,#0369a1 100%);color:#ffffff;'>" +
+      "<div style='font-size:16px;font-weight:800;letter-spacing:0.6px;'>ASIATECH CRM</div>" +
+      "<div style='font-size:11px;color:#e0f2fe;margin-top:2px;'>Login, Parol va Email orqali kirish / registratsiya</div>" +
+      "</div>" +
+      "<div style='display:grid;grid-template-columns:1fr 1fr;background:#f1f5f9;border-bottom:1px solid #e2e8f0;'>" +
+      "<button type='button' id='at-tab-login' style='padding:10px;border:none;font-weight:700;font-size:12px;cursor:pointer;" +
+      (currentMode === "login" ? "background:#ffffff;color:#0284c7;border-bottom:2px solid #0284c7;" : "background:transparent;color:#475569;") +
+      "'>Kirish</button>" +
+      "<button type='button' id='at-tab-register' style='padding:10px;border:none;font-weight:700;font-size:12px;cursor:pointer;" +
+      (currentMode === "register" ? "background:#ffffff;color:#0284c7;border-bottom:2px solid #0284c7;" : "background:transparent;color:#475569;") +
+      "'>Registratsiya</button>" +
+      "</div>" +
+      "<div style='padding:16px 18px;display:flex;flex-direction:column;gap:10px;font-size:12px;'>" +
+      "<div>" +
+      "<label style='display:block;font-weight:700;color:#334155;margin-bottom:3px;'>Login</label>" +
+      "<input type='text' id='at-auth-login' placeholder='Masalan: bahodir_admin' " +
+      "style='width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #cbd5e1;border-radius:7px;font-size:12px;' />" +
+      "</div>" +
+      "<div id='at-auth-email-wrap' style='display:" + (currentMode === "register" ? "block" : "none") + ";'>" +
+      "<label style='display:block;font-weight:700;color:#334155;margin-bottom:3px;'>Email manzil</label>" +
+      "<input type='email' id='at-auth-email' placeholder='Masalan: name@gmail.com' " +
+      "style='width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #cbd5e1;border-radius:7px;font-size:12px;' />" +
+      "</div>" +
+      "<div>" +
+      "<label style='display:block;font-weight:700;color:#334155;margin-bottom:3px;'>Parol</label>" +
+      "<input type='password' id='at-auth-pass' placeholder='Kamida 4 ta belgi' " +
+      "style='width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #cbd5e1;border-radius:7px;font-size:12px;' />" +
+      "</div>" +
+      "<div id='at-auth-msg' style='min-height:18px;font-size:11px;font-weight:700;color:#b91c1c;'></div>" +
+      "<button type='button' id='at-auth-submit' " +
+      "style='width:100%;padding:9px 14px;border:none;border-radius:8px;background:#0284c7;color:#ffffff;" +
+      "font-weight:800;font-size:13px;cursor:pointer;'>" +
+      (currentMode === "register" ? "Ro'yxatdan o'tish (Registratsiya)" : "Tizimga kirish") +
+      "</button>" +
+      "</div>" +
+      "</div>";
+
+    document.body.appendChild(overlay);
+
+    var tabLogin = document.getElementById("at-tab-login");
+    var tabReg = document.getElementById("at-tab-register");
+    var emailWrap = document.getElementById("at-auth-email-wrap");
+    var submitBtn = document.getElementById("at-auth-submit");
+    var msgBox = document.getElementById("at-auth-msg");
+    var loginInp = document.getElementById("at-auth-login");
+    var emailInp = document.getElementById("at-auth-email");
+    var passInp = document.getElementById("at-auth-pass");
+
+    function switchTab(nextMode) {
+      currentMode = nextMode;
+      msgBox.textContent = "";
+      if (currentMode === "register") {
+        tabReg.style.background = "#ffffff";
+        tabReg.style.color = "#0284c7";
+        tabReg.style.borderBottom = "2px solid #0284c7";
+        tabLogin.style.background = "transparent";
+        tabLogin.style.color = "#475569";
+        tabLogin.style.borderBottom = "none";
+        emailWrap.style.display = "block";
+        submitBtn.textContent = "Ro'yxatdan o'tish (Registratsiya)";
+      } else {
+        tabLogin.style.background = "#ffffff";
+        tabLogin.style.color = "#0284c7";
+        tabLogin.style.borderBottom = "2px solid #0284c7";
+        tabReg.style.background = "transparent";
+        tabReg.style.color = "#475569";
+        tabReg.style.borderBottom = "none";
+        emailWrap.style.display = "none";
+        submitBtn.textContent = "Tizimga kirish";
+      }
+    }
+
+    tabLogin.onclick = function () {
+      switchTab("login");
+    };
+    tabReg.onclick = function () {
+      switchTab("register");
+    };
+
+    submitBtn.onclick = function () {
+      var lVal = (loginInp.value || "").trim();
+      var eVal = (emailInp.value || "").trim().toLowerCase();
+      var pVal = (passInp.value || "").trim();
+
+      if (!lVal) {
+        msgBox.style.color = "#b91c1c";
+        msgBox.textContent = "Loginni kiriting.";
+        return;
+      }
+      if (!pVal || pVal.length < 4) {
+        msgBox.style.color = "#b91c1c";
+        msgBox.textContent = "Parol kamida 4 ta belgidan iborat bo'lsin.";
+        return;
+      }
+
+      var users = loadUsers();
+
+      if (currentMode === "register") {
+        if (!isValidEmail(eVal)) {
+          msgBox.style.color = "#b91c1c";
+          msgBox.textContent = "To'g'ri Email manzil kiriting (masalan: name@gmail.com).";
+          return;
+        }
+
+        for (var i = 0; i < users.length; i++) {
+          if ((users[i].login || "").toLowerCase() === lVal.toLowerCase()) {
+            msgBox.style.color = "#b91c1c";
+            msgBox.textContent = "Bu login allaqachon ro'yxatdan o'tgan.";
+            return;
+          }
+          if ((users[i].email || "").toLowerCase() === eVal) {
+            msgBox.style.color = "#b91c1c";
+            msgBox.textContent = "Bu email allaqachon ro'yxatdan o'tgan.";
+            return;
+          }
+        }
+
+        var newUser = {
+          login: lVal,
+          email: eVal,
+          passHash: simpleHash(pVal),
+          createdAt: Date.now()
+        };
+        users.push(newUser);
+        saveUsers(users);
+
+        var sessReg = { login: newUser.login, email: newUser.email, loggedAt: Date.now() };
+        setSession(sessReg);
+        if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
+        injectLogoutChip(sessReg);
+        return;
+      }
+
+      var found = null;
+      for (var j = 0; j < users.length; j++) {
+        var u = users[j];
+        var matchIdent =
+          (u.login || "").toLowerCase() === lVal.toLowerCase() ||
+          (u.email || "").toLowerCase() === lVal.toLowerCase();
+        if (matchIdent && u.passHash === simpleHash(pVal)) {
+          found = u;
+          break;
+        }
+      }
+
+      if (!found) {
+        msgBox.style.color = "#b91c1c";
+        msgBox.textContent = "Login/Email yoki parol noto'g'ri. Akkaunt bo'lmasa 'Registratsiya' bo'limidan o'ting.";
+        return;
+      }
+
+      var sessIn = { login: found.login, email: found.email, loggedAt: Date.now() };
+      setSession(sessIn);
+      if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
+      injectLogoutChip(sessIn);
+    };
+
+    loginInp.focus();
+  }
+
+  function initAuthGuard() {
+    var sess = getSession();
+    if (sess && sess.login) {
+      injectLogoutChip(sess);
+    } else {
+      var users = loadUsers();
+      openAuthModal(users.length === 0 ? "register" : "login");
+    }
+  }
+
+  window.asiatechOpenAuth = openAuthModal;
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initAuthGuard);
+  } else {
+    initAuthGuard();
+  }
+})();
 
   </script>
 </body>
