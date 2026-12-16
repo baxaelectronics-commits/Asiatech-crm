@@ -9651,176 +9651,291 @@
   }
   setInterval(renderBoughtProducts, 2500);
 })();
-    (function () {
-  if (window.__asiatechBarcodeScannerReady) return;
-  window.__asiatechBarcodeScannerReady = true;
+   (function () {
+  if (window.__asiatechFaceIdTasksReady) return;
+  window.__asiatechFaceIdTasksReady = true;
 
-  var SCAN_BOX_ID = "asiatech-barcode-scanner-bar";
-  var buffer = "";
-  var lastKeyTime = 0;
+  var FACE_STORAGE_KEY = "asiatech_ms_uz_face_ids_v1";
+  var PANEL_ID = "asiatech-faceid-tasks-panel";
+  var streamRef = null;
 
-  function findPositionsSection() {
-    var nodes = document.querySelectorAll("div, section, h1, h2, h3, h4, span, label");
-    for (var i = 0; i < nodes.length; i++) {
-      var el = nodes[i];
-      if (el.closest("#" + SCAN_BOX_ID)) continue;
-      if ((el.textContent || "").trim() === "Pozitsiyalar" && el.offsetHeight > 0 && el.offsetHeight < 60) {
-        var container = el.parentElement;
-        for (var d = 0; d < 5 && container; d++) {
-          if (container.querySelector("table") || container.querySelector("input")) {
-            return container;
-          }
-          container = container.parentElement;
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function loadFaceRecords() {
+    try {
+      var raw = localStorage.getItem(FACE_STORAGE_KEY);
+      var parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveFaceRecords(list) {
+    try {
+      localStorage.setItem(FACE_STORAGE_KEY, JSON.stringify(list));
+    } catch (e) {}
+  }
+
+  function isTasksSectionActive() {
+    var navItems = document.querySelectorAll("nav a, nav button, header a, header button, div, span, li");
+    for (var i = 0; i < navItems.length; i++) {
+      var el = navItems[i];
+      if (el.closest("#" + PANEL_ID)) continue;
+      var txt = (el.textContent || "").trim();
+      if (txt === "Vazifalar" && el.offsetHeight > 0 && el.offsetHeight < 70) {
+        var cls = (el.className || "").toString().toLowerCase();
+        var aria = (el.getAttribute("aria-selected") || "").toLowerCase();
+        var bg = window.getComputedStyle(el).backgroundColor || "";
+        if (
+          aria === "true" ||
+          cls.indexOf("active") !== -1 ||
+          cls.indexOf("selected") !== -1 ||
+          bg.indexOf("2, 132, 199") !== -1 ||
+          bg.indexOf("14, 165, 233") !== -1 ||
+          bg.indexOf("37, 99, 235") !== -1
+        ) {
+          return true;
         }
       }
     }
-    return null;
+    return false;
   }
 
-  function triggerNativeEvents(input, value) {
-    if (!input) return;
-    input.focus();
-    input.value = value;
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
-    input.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", code: 13, bubbles: true }));
+  function findMainContainer() {
+    var headerBox = document.querySelector("header, nav, .navbar");
+    if (headerBox && headerBox.nextElementSibling && headerBox.nextElementSibling.offsetHeight > 50) {
+      return headerBox.nextElementSibling;
+    }
+    return document.querySelector("main") || document.body;
   }
 
-  function applyScannedCode(rawCode) {
-    var code = String(rawCode || "").trim();
-    if (!code) return;
-
-    var statusEl = document.getElementById("asiatech-scan-status");
-    var section = findPositionsSection();
-
-    var searchInput =
-      (section && section.querySelector("input[placeholder*='Nomi'], input[placeholder*='kod'], input[placeholder*='artikul']")) ||
-      document.querySelector("input[placeholder*='Nomi, kod yoki artikul']");
-
-    if (searchInput) {
-      triggerNativeEvents(searchInput, code);
-      setTimeout(function () {
-        var option = document.querySelector("[role='option'], .autocomplete-item, .dropdown-item, .select-option, li");
-        if (option && option.offsetHeight > 0 && (option.textContent || "").toLowerCase().indexOf(code.toLowerCase()) !== -1) {
-          option.click();
-        }
-      }, 150);
-    } else {
-      var addBtn = section && section.querySelector("button");
-      if (addBtn && (addBtn.textContent || "").indexOf("Pozitsiya") !== -1) {
-        addBtn.click();
-      }
-      var rowInputs = section ? section.querySelectorAll("tbody tr:last-child input") : [];
-      if (rowInputs && rowInputs.length > 0) {
-        var nameInput = rowInputs[0];
-        var qtyInput = rowInputs.length > 1 ? rowInputs[1] : null;
-        if (nameInput.value && nameInput.value.trim() === code && qtyInput) {
-          var currentQty = Number(qtyInput.value) || 1;
-          triggerNativeEvents(qtyInput, currentQty + 1);
-        } else {
-          triggerNativeEvents(nameInput, code);
-        }
-      }
+  function stopCamera() {
+    if (streamRef && streamRef.getTracks) {
+      streamRef.getTracks().forEach(function (t) {
+        t.stop();
+      });
     }
-
-    if (statusEl) {
-      statusEl.textContent = "Skanlandi: " + code;
-      statusEl.style.color = "#0369a1";
-    }
+    streamRef = null;
   }
 
-  function mountScannerControls() {
-    var section = findPositionsSection();
-    if (!section || document.getElementById(SCAN_BOX_ID)) return;
+  function renderFaceIdPanel() {
+    var active = isTasksSectionActive();
+    var existing = document.getElementById(PANEL_ID);
 
-    var bar = document.createElement("div");
-    bar.id = SCAN_BOX_ID;
-    bar.style.cssText =
-      "display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0 10px 0;" +
-      "padding:8px 12px;background:#f0f9ff;border:1px solid #7dd3fc;border-radius:8px;" +
-      "font-family:'Segoe UI',Arial,sans-serif;font-size:12px;";
-
-    var label = document.createElement("span");
-    label.textContent = "Skaner kodi:";
-    label.style.cssText = "font-weight:700;color:#0f172a;";
-
-    var input = document.createElement("input");
-    input.type = "text";
-    input.id = "asiatech-scan-input";
-    input.placeholder = "Shtrix-kodni skanerlang yoki yozing + Enter...";
-    input.style.cssText =
-      "flex:1;min-width:190px;padding:6px 10px;border:1px solid #0284c7;border-radius:6px;" +
-      "background:#ffffff;color:#0f172a;font-size:12px;outline:none;";
-
-    var btn = document.createElement("button");
-    btn.type = "button";
-    btn.textContent = "Qo'shish";
-    btn.style.cssText =
-      "padding:6px 12px;border:none;border-radius:6px;background:#0284c7;color:#ffffff;" +
-      "font-weight:600;font-size:12px;cursor:pointer;";
-
-    var status = document.createElement("span");
-    status.id = "asiatech-scan-status";
-    status.textContent = "Skaner tayyor";
-    status.style.cssText = "color:#475569;font-size:11px;font-weight:600;";
-
-    function handleSubmit() {
-      var val = input.value;
-      input.value = "";
-      applyScannedCode(val);
-      input.focus();
-    }
-
-    btn.onclick = handleSubmit;
-    input.addEventListener("keydown", function (e) {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        handleSubmit();
-      }
-    });
-
-    bar.appendChild(label);
-    bar.appendChild(input);
-    bar.appendChild(btn);
-    bar.appendChild(status);
-
-    var table = section.querySelector("table");
-    if (table && table.parentNode) {
-      table.parentNode.insertBefore(bar, table);
-    } else {
-      section.appendChild(bar);
-    }
-  }
-
-  document.addEventListener("keydown", function (e) {
-    if (!findPositionsSection()) return;
-    var active = document.activeElement;
-    if (active && active.id === "asiatech-scan-input") return;
-
-    var now = Date.now();
-    if (now - lastKeyTime > 80) {
-      buffer = "";
-    }
-    lastKeyTime = now;
-
-    if (e.key === "Enter") {
-      if (buffer.length >= 3) {
-        var scanned = buffer;
-        buffer = "";
-        applyScannedCode(scanned);
-      } else {
-        buffer = "";
-      }
+    if (!active) {
+      if (existing) existing.remove();
+      stopCamera();
       return;
     }
 
-    if (e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      buffer += e.key;
-    }
-  });
+    var host = findMainContainer();
+    if (!host) return;
+    if (existing) return;
 
-  setInterval(mountScannerControls, 800);
+    var panel = document.createElement("div");
+    panel.id = PANEL_ID;
+    panel.style.cssText =
+      "margin:14px 16px 24px 16px;background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;" +
+      "box-shadow:0 4px 14px rgba(15,23,42,0.08);overflow:hidden;font-family:'Segoe UI',Arial,sans-serif;";
+
+    panel.innerHTML =
+      "<div style='padding:12px 16px;background:#0f172a;color:#ffffff;display:flex;flex-wrap:wrap;" +
+      "justify-content:space-between;align-items:center;gap:8px;'>" +
+      "<div style='font-weight:700;font-size:14px;'>Vazifalar - Mijozlar Face ID qo'shish</div>" +
+      "<div id='at-face-count' style='font-size:12px;color:#7dd3fc;font-weight:600;'>0 ta yozuv</div>" +
+      "</div>" +
+      "<div style='padding:14px 16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;" +
+      "background:#f8fafc;border-bottom:1px solid #e2e8f0;'>" +
+      "<div><label style='display:block;font-size:12px;font-weight:600;color:#334155;margin-bottom:4px;'>Mijoz F.I.Sh / Nomi</label>" +
+      "<input type='text' id='at-face-client' placeholder='Masalan: Ulugbek aka' style='width:100%;box-sizing:border-box;" +
+      "padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;background:#ffffff;' /></div>" +
+      "<div><label style='display:block;font-size:12px;font-weight:600;color:#334155;margin-bottom:4px;'>Face ID kodi</label>" +
+      "<input type='text' id='at-face-code' placeholder='Masalan: FID-10045' style='width:100%;box-sizing:border-box;" +
+      "padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;background:#ffffff;' /></div>" +
+      "<div><label style='display:block;font-size:12px;font-weight:600;color:#334155;margin-bottom:4px;'>Yuz rasmi (Kamera yoki Fayl)</label>" +
+      "<div style='display:flex;gap:6px;align-items:center;flex-wrap:wrap;'>" +
+      "<button type='button' id='at-face-cam-btn' style='padding:6px 10px;border:1px solid #0284c7;border-radius:6px;" +
+      "background:#e0f2fe;color:#0369a1;font-size:12px;font-weight:600;cursor:pointer;'>Kamera</button>" +
+      "<button type='button' id='at-face-snap-btn' style='padding:6px 10px;border:1px solid #0f172a;border-radius:6px;" +
+      "background:#ffffff;color:#0f172a;font-size:12px;font-weight:600;cursor:pointer;display:none;'>Rasmga olish</button>" +
+      "<input type='file' id='at-face-file' accept='image/*' style='font-size:11px;max-width:170px;' />" +
+      "</div></div>" +
+      "</div>" +
+      "<div style='padding:10px 16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;" +
+      "border-bottom:1px solid #e2e8f0;background:#ffffff;'>" +
+      "<div style='display:flex;align-items:center;gap:10px;flex-wrap:wrap;'>" +
+      "<video id='at-face-video' autoplay playsinline style='width:120px;height:84px;border-radius:6px;" +
+      "background:#0f172a;object-fit:cover;display:none;'></video>" +
+      "<canvas id='at-face-canvas' width='160' height='120' style='display:none;'></canvas>" +
+      "<img id='at-face-preview' alt='Yuz rasmi' style='width:54px;height:54px;border-radius:8px;object-fit:cover;" +
+      "border:1px solid #cbd5e1;display:none;' />" +
+      "<span id='at-face-status' style='font-size:12px;color:#475569;'>Ma'lumot kiriting va saqlang</span>" +
+      "</div>" +
+      "<button type='button' id='at-face-save-btn' style='padding:8px 16px;border:none;border-radius:6px;" +
+      "background:#0284c7;color:#ffffff;font-size:12px;font-weight:700;cursor:pointer;'>+ Face ID qo'shish</button>" +
+      "</div>" +
+      "<div id='at-face-table-wrap' style='overflow-x:auto;'></div>";
+
+    host.prepend(panel);
+
+    var currentPhotoData = "";
+    var clientInput = document.getElementById("at-face-client");
+    var codeInput = document.getElementById("at-face-code");
+    var fileInput = document.getElementById("at-face-file");
+    var camBtn = document.getElementById("at-face-cam-btn");
+    var snapBtn = document.getElementById("at-face-snap-btn");
+    var videoEl = document.getElementById("at-face-video");
+    var canvasEl = document.getElementById("at-face-canvas");
+    var previewEl = document.getElementById("at-face-preview");
+    var statusEl = document.getElementById("at-face-status");
+    var saveBtn = document.getElementById("at-face-save-btn");
+
+    function setPhotoPreview(src) {
+      currentPhotoData = src || "";
+      if (currentPhotoData) {
+        previewEl.src = currentPhotoData;
+        previewEl.style.display = "block";
+      } else {
+        previewEl.style.display = "none";
+      }
+    }
+
+    function refreshTable() {
+      var list = loadFaceRecords();
+      var countEl = document.getElementById("at-face-count");
+      var wrapEl = document.getElementById("at-face-table-wrap");
+      if (countEl) countEl.textContent = list.length + " ta yozuv";
+      if (!wrapEl) return;
+
+      if (!list.length) {
+        wrapEl.innerHTML =
+          "<div style='padding:18px;text-align:center;color:#64748b;font-size:12px;'>" +
+          "Hozircha Face ID yozuvlari kiritilmagan." +
+          "</div>";
+        return;
+      }
+
+      var rowsHtml = list.map(function (item, idx) {
+        var avatar = item.photo
+          ? "<img src='" + esc(item.photo) + "' style='width:34px;height:34px;border-radius:6px;object-fit:cover;' />"
+          : "<span style='display:inline-flex;width:34px;height:34px;border-radius:6px;background:#e2e8f0;" +
+            "color:#0f172a;align-items:center;justify-content:center;font-weight:700;'>ID</span>";
+
+        return (
+          "<tr style='border-bottom:1px solid #e2e8f0;'>" +
+          "<td style='padding:8px 12px;font-size:12px;color:#475569;'>" + (idx + 1) + "</td>" +
+          "<td style='padding:8px 12px;'>" + avatar + "</td>" +
+          "<td style='padding:8px 12px;font-size:12px;font-weight:600;color:#0f172a;'>" + esc(item.client) + "</td>" +
+          "<td style='padding:8px 12px;font-size:12px;font-weight:700;color:#0369a1;'>" + esc(item.faceId) + "</td>" +
+          "<td style='padding:8px 12px;font-size:11px;color:#64748b;'>" + esc(item.createdAt) + "</td>" +
+          "<td style='padding:8px 12px;'><button type='button' data-del-idx='" + idx + "' " +
+          "style='padding:4px 8px;border:1px solid #ef4444;background:#fee2e2;color:#b91c1c;" +
+          "border-radius:5px;font-size:11px;font-weight:600;cursor:pointer;'>O'chirish</button></td>" +
+          "</tr>"
+        );
+      }).join("");
+
+      wrapEl.innerHTML =
+        "<table style='width:100%;border-collapse:collapse;text-align:left;'>" +
+        "<thead><tr style='background:#f1f5f9;border-bottom:1px solid #cbd5e1;font-size:12px;color:#334155;'>" +
+        "<th style='padding:8px 12px;'>#</th>" +
+        "<th style='padding:8px 12px;'>Rasm</th>" +
+        "<th style='padding:8px 12px;'>Mijoz</th>" +
+        "<th style='padding:8px 12px;'>Face ID</th>" +
+        "<th style='padding:8px 12px;'>Sana</th>" +
+        "<th style='padding:8px 12px;'>Amal</th>" +
+        "</tr></thead><tbody>" + rowsHtml + "</tbody></table>";
+
+      var delButtons = wrapEl.querySelectorAll("button[data-del-idx]");
+      delButtons.forEach(function (b) {
+        b.onclick = function () {
+          var i = Number(b.getAttribute("data-del-idx"));
+          var next = loadFaceRecords().filter(function (_, k) { return k !== i; });
+          saveFaceRecords(next);
+          refreshTable();
+        };
+      });
+    }
+
+    camBtn.onclick = function () {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        statusEl.textContent = "Brauzer kamerani qo'llamaydi, rasm fayl tanlang";
+        return;
+      }
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false })
+        .then(function (stream) {
+          stopCamera();
+          streamRef = stream;
+          videoEl.srcObject = stream;
+          videoEl.style.display = "block";
+          snapBtn.style.display = "inline-block";
+          statusEl.textContent = "Kamera yoqildi";
+        })
+        .catch(function () {
+          statusEl.textContent = "Kameraga ruxsat berilmadi yoki mavjud emas";
+        });
+    };
+
+    snapBtn.onclick = function () {
+      if (!videoEl.srcObject) return;
+      var ctx = canvasEl.getContext("2d");
+      ctx.drawImage(videoEl, 0, 0, canvasEl.width, canvasEl.height);
+      setPhotoPreview(canvasEl.toDataURL("image/jpeg", 0.75));
+      stopCamera();
+      videoEl.style.display = "none";
+      snapBtn.style.display = "none";
+      statusEl.textContent = "Yuz rasmi olindi";
+    };
+
+    fileInput.onchange = function () {
+      var f = fileInput.files && fileInput.files[0];
+      if (!f) return;
+      var reader = new FileReader();
+      reader.onload = function (ev) {
+        setPhotoPreview(ev.target.result);
+        statusEl.textContent = "Rasm biriktirildi";
+      };
+      reader.readAsDataURL(f);
+    };
+
+    saveBtn.onclick = function () {
+      var clientName = (clientInput.value || "").trim();
+      var faceIdVal = (codeInput.value || "").trim();
+      if (!clientName || !faceIdVal) {
+        statusEl.textContent = "Mijoz nomi va Face ID kodini kiriting";
+        statusEl.style.color = "#b91c1c";
+        return;
+      }
+
+      var list = loadFaceRecords();
+      list.unshift({
+        client: clientName,
+        faceId: faceIdVal,
+        photo: currentPhotoData,
+        createdAt: new Date().toLocaleString("uz-UZ")
+      });
+      saveFaceRecords(list);
+
+      clientInput.value = "";
+      codeInput.value = "";
+      fileInput.value = "";
+      setPhotoPreview("");
+      statusEl.textContent = "Face ID saqlandi";
+      statusEl.style.color = "#0369a1";
+      refreshTable();
+    };
+
+    refreshTable();
+  }
+
+  setInterval(renderFaceIdPanel, 600);
 })();
   </script>
 </body>
