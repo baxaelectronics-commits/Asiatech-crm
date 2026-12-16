@@ -12213,6 +12213,245 @@
   }
   setInterval(renderCleanOrdersTable, 3000);
 })();
+(function () {
+  if (window.__asiatechPassportLookupReady) return;
+  window.__asiatechPassportLookupReady = true;
+
+  var PASSPORT_DB_KEY = "asiatech_ms_uz_passport_profiles_v1";
+  var ORDERS_DB_KEY = "asiatech_ms_uz_orders_v1";
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function normPassport(raw) {
+    return String(raw || "")
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, "")
+      .trim();
+  }
+
+  function loadPassportDb() {
+    try {
+      var raw = localStorage.getItem(PASSPORT_DB_KEY);
+      var obj = raw ? JSON.parse(raw) : {};
+      return obj && typeof obj === "object" ? obj : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function savePassportDb(db) {
+    try {
+      localStorage.setItem(PASSPORT_DB_KEY, JSON.stringify(db));
+    } catch (e) {}
+  }
+
+  function findPassportInfo(passportRaw) {
+    var code = normPassport(passportRaw);
+    if (code.length < 6) return null;
+
+    var db = loadPassportDb();
+    if (db[code]) {
+      return db[code];
+    }
+
+    for (var key in db) {
+      if (!db.hasOwnProperty(key)) continue;
+      if (normPassport(key) === code) {
+        return db[key];
+      }
+    }
+
+    try {
+      var ordRaw = localStorage.getItem(ORDERS_DB_KEY);
+      var orders = ordRaw ? JSON.parse(ordRaw) : [];
+      if (Array.isArray(orders)) {
+        for (var i = 0; i < orders.length; i++) {
+          var o = orders[i];
+          if (!o) continue;
+          var blob = normPassport((o.passport || "") + " " + (o.note || "") + " " + (o.client || ""));
+          if (blob.indexOf(code) !== -1) {
+            return {
+              passport: code,
+              fullName: o.client || "Mijoz",
+              phone: o.phone || "",
+              address: o.note || o.organization || "",
+              birthDate: "",
+              faceId: "FID-" + code.slice(-5)
+            };
+          }
+        }
+      }
+    } catch (e) {}
+
+    return null;
+  }
+
+  function savePassportFromForm(passportVal, fullNameVal, faceIdVal, phoneVal, addressVal, birthVal) {
+    var code = normPassport(passportVal);
+    if (code.length < 6) return;
+
+    var db = loadPassportDb();
+    var prev = db[code] || {};
+    db[code] = {
+      passport: code,
+      fullName: (fullNameVal || "").trim() || prev.fullName || "Mijoz",
+      phone: (phoneVal || "").trim() || prev.phone || "",
+      address: (addressVal || "").trim() || prev.address || "",
+      birthDate: (birthVal || "").trim() || prev.birthDate || "",
+      faceId: (faceIdVal || "").trim() || prev.faceId || ("FID-" + code.slice(-5)),
+      updatedAt: Date.now()
+    };
+    savePassportDb(db);
+  }
+
+  function findFaceIdCardContainer() {
+    var labels = document.querySelectorAll("div, span, label, h2, h3");
+    for (var i = 0; i < labels.length; i++) {
+      var t = (labels[i].textContent || "").trim();
+      if (t.indexOf("Mijozlar Face ID qo'shish") !== -1) {
+        var box = labels[i].parentElement;
+        while (box && box !== document.body) {
+          if (box.querySelector("input") && box.querySelector("button")) {
+            return box;
+          }
+          box = box.parentElement;
+        }
+      }
+    }
+    return null;
+  }
+
+  function injectPassportLookupUi() {
+    var card = findFaceIdCardContainer();
+    if (!card || card.querySelector(".at-passport-lookup-panel")) return;
+
+    var inputs = card.querySelectorAll("input");
+    var fioInp = null;
+    var faceInp = null;
+
+    for (var i = 0; i < inputs.length; i++) {
+      var ph = (inputs[i].getAttribute("placeholder") || "").toLowerCase();
+      if (!fioInp && (ph.indexOf("ulugbek") !== -1 || ph.indexOf("f.i.sh") !== -1)) {
+        fioInp = inputs[i];
+      }
+      if (!faceInp && (ph.indexOf("fid") !== -1 || ph.indexOf("face id") !== -1)) {
+        faceInp = inputs[i];
+      }
+    }
+    if (!fioInp) fioInp = inputs[0] || null;
+    if (!faceInp) faceInp = inputs[1] || null;
+
+    var panel = document.createElement("div");
+    panel.className = "at-passport-lookup-panel";
+    panel.style.cssText =
+      "margin-top:10px;margin-bottom:10px;padding:10px;border-radius:8px;" +
+      "background:rgba(15,23,42,0.72);border:1px solid rgba(125,211,252,0.45);color:#ffffff;font-size:12px;";
+
+    panel.innerHTML =
+      "<div style='font-weight:700;margin-bottom:6px;color:#bae6fd;'>Pasport seriya / raqami bo'yicha ma'lumot olish</div>" +
+      "<div style='display:flex;gap:6px;flex-wrap:wrap;'>" +
+      "<input type='text' id='at-pass-code-inp' placeholder='Masalan: AB1234567' " +
+      "style='flex:1;min-width:140px;padding:6px 8px;border-radius:6px;border:1px solid #38bdf8;background:#ffffff;color:#0f172a;font-weight:700;text-transform:uppercase;' />" +
+      "<button type='button' id='at-pass-find-btn' " +
+      "style='padding:6px 12px;border-radius:6px;border:none;background:#0284c7;color:#ffffff;font-weight:700;cursor:pointer;'>Ma'lumot olish</button>" +
+      "</div>" +
+      "<div id='at-pass-extra-fields' style='display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-top:7px;'>" +
+      "<input type='text' id='at-pass-phone-inp' placeholder='Telefon (+998...)' style='padding:5px 7px;border-radius:5px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:11px;' />" +
+      "<input type='text' id='at-pass-birth-inp' placeholder=\"Tug'ilgan sana\" style='padding:5px 7px;border-radius:5px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:11px;' />" +
+      "<input type='text' id='at-pass-addr-inp' placeholder='Manzil' style='padding:5px 7px;border-radius:5px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:11px;' />" +
+      "</div>" +
+      "<div id='at-pass-result-box' style='margin-top:7px;font-size:11px;color:#e2e8f0;'>" +
+      "Pasport seriya va raqamini kiriting. Bazada bor bo'lsa ma'lumotlari chiqadi, yangi bo'lsa saqlashda bazaga qo'shiladi." +
+      "</div>";
+
+    var targetAnchor = faceInp && faceInp.parentElement ? faceInp.parentElement.nextSibling : null;
+    if (targetAnchor && targetAnchor.parentNode) {
+      targetAnchor.parentNode.insertBefore(panel, targetAnchor);
+    } else {
+      card.appendChild(panel);
+    }
+
+    var passInp = document.getElementById("at-pass-code-inp");
+    var findBtn = document.getElementById("at-pass-find-btn");
+    var phoneInp = document.getElementById("at-pass-phone-inp");
+    var birthInp = document.getElementById("at-pass-birth-inp");
+    var addrInp = document.getElementById("at-pass-addr-inp");
+    var resBox = document.getElementById("at-pass-result-box");
+
+    function runLookup() {
+      var found = findPassportInfo(passInp.value);
+      if (!found) {
+        resBox.innerHTML =
+          "<span style='color:#fde047;'>Bu pasport raqami bazada topilmadi.</span> F.I.Sh va boshqa ma'lumotlarni kiriting, saqlaganingizda keyingi safar avtomatik chiqadi.";
+        return;
+      }
+
+      if (fioInp && found.fullName) {
+        fioInp.value = found.fullName;
+        fioInp.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      if (faceInp && found.faceId) {
+        faceInp.value = found.faceId;
+        faceInp.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      if (phoneInp && found.phone) phoneInp.value = found.phone;
+      if (birthInp && found.birthDate) birthInp.value = found.birthDate;
+      if (addrInp && found.address) addrInp.value = found.address;
+
+      resBox.innerHTML =
+        "<div style='padding:6px 8px;border-radius:6px;background:rgba(22,163,74,0.22);border:1px solid #4ade80;color:#ffffff;'>" +
+        "<b>Topildi (" + esc(found.passport) + "):</b> " + esc(found.fullName) +
+        (found.phone ? " | Tel: " + esc(found.phone) : "") +
+        (found.birthDate ? " | Tug'ilgan: " + esc(found.birthDate) : "") +
+        (found.address ? " | Manzil: " + esc(found.address) : "") +
+        "</div>";
+    }
+
+    findBtn.onclick = runLookup;
+    passInp.oninput = function () {
+      if (normPassport(passInp.value).length >= 7) {
+        runLookup();
+      }
+    };
+
+    var addBtn = card.querySelector("button");
+    var allCardBtns = card.querySelectorAll("button");
+    for (var b = 0; b < allCardBtns.length; b++) {
+      if ((allCardBtns[b].textContent || "").indexOf("Face ID qo'shish") !== -1) {
+        addBtn = allCardBtns[b];
+        break;
+      }
+    }
+
+    if (addBtn) {
+      addBtn.addEventListener("click", function () {
+        savePassportFromForm(
+          passInp.value,
+          fioInp ? fioInp.value : "",
+          faceInp ? faceInp.value : "",
+          phoneInp ? phoneInp.value : "",
+          addrInp ? addrInp.value : "",
+          birthInp ? birthInp.value : ""
+        );
+      });
+    }
+  }
+
+  window.asiatechGetPassportInfo = findPassportInfo;
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", injectPassportLookupUi);
+  } else {
+    injectPassportLookupUi();
+  }
+  setInterval(injectPassportLookupUi, 1200);
+})();
 
   </script>
 </body>
