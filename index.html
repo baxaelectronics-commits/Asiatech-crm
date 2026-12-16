@@ -10746,6 +10746,230 @@
     renderPhotosInProductsTable();
   }, 600);
 })();
+    (function () {
+  if (window.__asiatechProductLabelReady) return;
+  window.__asiatechProductLabelReady = true;
+
+  var EDIT_STORAGE_KEY = "asiatech_ms_uz_products_edits_v1";
+  var PRINT_MODAL_ID = "asiatech-label-print-modal";
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function loadEditsMap() {
+    try {
+      var raw = localStorage.getItem(EDIT_STORAGE_KEY);
+      var obj = raw ? JSON.parse(raw) : {};
+      return obj && typeof obj === "object" ? obj : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function findProductsTable() {
+    var tables = document.querySelectorAll("table");
+    for (var i = 0; i < tables.length; i++) {
+      var ths = tables[i].querySelectorAll("thead th");
+      var hText = "";
+      for (var j = 0; j < ths.length; j++) {
+        hText += " " + (ths[j].textContent || "").trim().toLowerCase();
+      }
+      if (hText.indexOf("nomi") !== -1 && (hText.indexOf("kod") !== -1 || hText.indexOf("sotuv narxi") !== -1)) {
+        return tables[i];
+      }
+    }
+    return null;
+  }
+
+  function extractProductDataFromRow(row) {
+    var tds = row.querySelectorAll("td");
+    var rawName = tds[1] ? (tds[1].textContent || "").trim() : "";
+    var cleanName = rawName.split("Xarakteristika:")[0].trim();
+    var code = tds[2] ? (tds[2].textContent || "").trim() : "";
+    var price = tds.length >= 2 ? (tds[tds.length - 1].textContent || "").trim() : "";
+    var key = code || cleanName;
+    var map = loadEditsMap();
+    var extra = key && map[key] ? map[key] : {};
+
+    return {
+      name: extra.name || cleanName || "Mahsulot",
+      code: extra.code || code || "00000",
+      price: extra.salePrice || price || "0,00",
+      specs: extra.specs || "",
+      photo: extra.photo || ""
+    };
+  }
+
+  function buildLabelCardHtml(prod) {
+    var imgPart = prod.photo
+      ? "<img src='" + esc(prod.photo) + "' style='width:34px;height:34px;object-fit:cover;border-radius:4px;border:1px solid #cbd5e1;flex-shrink:0;' />"
+      : "";
+    var specsPart = prod.specs
+      ? "<div style='font-size:9px;color:#334155;margin-top:2px;line-height:1.25;'>" + esc(prod.specs) + "</div>"
+      : "";
+
+    return (
+      "<div class='at-label-card' style='width:220px;border:1px solid #0f172a;border-radius:6px;" +
+      "padding:8px 10px;background:#ffffff;color:#0f172a;font-family:\"Segoe UI\",Arial,sans-serif;" +
+      "box-sizing:border-box;page-break-inside:avoid;'>" +
+      "<div style='display:flex;justify-content:space-between;align-items:center;border-bottom:1px dashed #94a3b8;padding-bottom:4px;margin-bottom:5px;'>" +
+      "<span style='font-size:9px;font-weight:800;letter-spacing:0.6px;color:#0284c7;'>ASIATECH</span>" +
+      "<span style='font-size:10px;font-weight:700;color:#0f172a;'>Kod: " + esc(prod.code) + "</span>" +
+      "</div>" +
+      "<div style='display:flex;gap:7px;align-items:flex-start;'>" +
+      imgPart +
+      "<div style='flex:1;min-width:0;'>" +
+      "<div style='font-size:11px;font-weight:800;line-height:1.25;word-break:break-word;'>" + esc(prod.name) + "</div>" +
+      specsPart +
+      "</div>" +
+      "</div>" +
+      "<div style='margin-top:6px;padding-top:4px;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:baseline;'>" +
+      "<span style='font-size:9px;color:#475569;font-weight:600;'>Narxi:</span>" +
+      "<span style='font-size:13px;font-weight:800;color:#0f172a;'>" + esc(prod.price) + " so'm</span>" +
+      "</div>" +
+      "</div>"
+    );
+  }
+
+  function openLabelsModal(items) {
+    if (!items || !items.length) return;
+    var existing = document.getElementById(PRINT_MODAL_ID);
+    if (existing) existing.remove();
+
+    var modal = document.createElement("div");
+    modal.id = PRINT_MODAL_ID;
+    modal.style.cssText =
+      "position:fixed;inset:0;background:rgba(15,23,42,0.6);display:flex;align-items:center;" +
+      "justify-content:center;z-index:100000;padding:16px;font-family:\"Segoe UI\",Arial,sans-serif;";
+
+    var cardsHtml = "";
+    for (var i = 0; i < items.length; i++) {
+      cardsHtml += buildLabelCardHtml(items[i]);
+    }
+
+    modal.innerHTML =
+      "<div style='width:100%;max-width:740px;max-height:90vh;display:flex;flex-direction:column;" +
+      "background:#ffffff;border-radius:10px;overflow:hidden;border:1px solid #cbd5e1;box-shadow:0 14px 36px rgba(15,23,42,0.3);'>" +
+      "<div style='padding:12px 16px;background:#0f172a;color:#ffffff;display:flex;justify-content:space-between;align-items:center;'>" +
+      "<span style='font-weight:700;font-size:14px;'>Mahsulot etiketkalari (" + items.length + " ta)</span>" +
+      "<button type='button' id='at-lbl-close' style='background:none;border:none;color:#cbd5e1;font-size:20px;cursor:pointer;line-height:1;'>&times;</button>" +
+      "</div>" +
+      "<div id='at-lbl-preview-area' style='padding:16px;overflow-y:auto;background:#f1f5f9;" +
+      "display:flex;flex-wrap:wrap;gap:12px;justify-content:flex-start;'>" +
+      cardsHtml +
+      "</div>" +
+      "<div style='padding:10px 16px;background:#ffffff;border-top:1px solid #e2e8f0;display:flex;justify-content:flex-end;gap:8px;'>" +
+      "<button type='button' id='at-lbl-cancel' style='padding:7px 12px;border:1px solid #cbd5e1;background:#ffffff;" +
+      "color:#334155;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;'>Yopish</button>" +
+      "<button type='button' id='at-lbl-print' style='padding:7px 14px;border:none;background:#0284c7;" +
+      "color:#ffffff;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;'>Chop etish</button>" +
+      "</div>" +
+      "</div>";
+
+    document.body.appendChild(modal);
+
+    function closeLblModal() {
+      if (modal && modal.parentNode) modal.parentNode.removeChild(modal);
+    }
+
+    document.getElementById("at-lbl-close").onclick = closeLblModal;
+    document.getElementById("at-lbl-cancel").onclick = closeLblModal;
+    modal.addEventListener("click", function (ev) {
+      if (ev.target === modal) closeLblModal();
+    });
+
+    document.getElementById("at-lbl-print").onclick = function () {
+      var printWin = window.open("", "_blank", "width=600,height=700");
+      if (!printWin) {
+        window.print();
+        return;
+      }
+      printWin.document.open();
+      printWin.document.write(
+        "<!DOCTYPE html><html><head><title>Etiketka chop etish</title>" +
+        "<style>body{margin:10px;display:flex;flex-wrap:wrap;gap:10px;font-family:\"Segoe UI\",Arial,sans-serif;}" +
+        "@media print{body{margin:0;}}</style></head><body>" +
+        cardsHtml +
+        "</body></html>"
+      );
+      printWin.document.close();
+      printWin.focus();
+      setTimeout(function () {
+        printWin.print();
+        printWin.close();
+      }, 250);
+    };
+  }
+
+  function enhanceTableWithLabelButtons() {
+    var table = findProductsTable();
+    if (!table) return;
+
+    var trs = table.querySelectorAll("tbody tr");
+    for (var i = 0; i < trs.length; i++) {
+      var row = trs[i];
+      var lastTd = row.querySelector("td:last-child");
+      if (!lastTd || lastTd.querySelector(".at-row-label-btn")) continue;
+
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "at-row-label-btn";
+      btn.textContent = "Etiketka";
+      btn.style.cssText =
+        "margin-left:8px;padding:3px 7px;border:1px solid #0284c7;background:#e0f2fe;" +
+        "color:#0369a1;border-radius:5px;font-size:11px;font-weight:700;cursor:pointer;vertical-align:middle;";
+
+      btn.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        var tr = this.closest("tr");
+        if (tr) {
+          openLabelsModal([extractProductDataFromRow(tr)]);
+        }
+      });
+
+      lastTd.appendChild(btn);
+    }
+  }
+
+  document.addEventListener("click", function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest("button, a") : null;
+    if (!btn || btn.id === "at-lbl-print") return;
+    var txt = (btn.textContent || "").trim();
+    if (txt === "Chop etish") {
+      var table = findProductsTable();
+      if (!table) return;
+      var checkedBoxes = table.querySelectorAll("tbody input[type='checkbox']:checked");
+      var list = [];
+      if (checkedBoxes.length > 0) {
+        for (var i = 0; i < checkedBoxes.length; i++) {
+          var tr = checkedBoxes[i].closest("tr");
+          if (tr) list.push(extractProductDataFromRow(tr));
+        }
+      } else {
+        var allRows = table.querySelectorAll("tbody tr");
+        for (var j = 0; j < allRows.length; j++) {
+          list.push(extractProductDataFromRow(allRows[j]));
+        }
+      }
+      if (list.length > 0) {
+        e.preventDefault();
+        openLabelsModal(list);
+      }
+    }
+  });
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", enhanceTableWithLabelButtons);
+  } else {
+    enhanceTableWithLabelButtons();
+  }
+  setInterval(enhanceTableWithLabelButtons, 1000);
+})();
   </script>
 </body>
 </html>
