@@ -11845,6 +11845,89 @@
     });
   };
 })();
+    (function () {
+  if (window.__asiatechCustomLogoDesignReady) return;
+  window.__asiatechCustomLogoDesignReady = true;
+
+  var BRAND_TITLE = "ASIATECH";
+  var BRAND_SUB = "Electronics • Pro Savdo & Ombor";
+
+  function buildNewLogoSvg() {
+    return (
+      "<svg width='30' height='30' viewBox='0 0 36 36' fill='none' xmlns='http://www.w3.org/2000/svg' style='display:block;flex-shrink:0;'>" +
+      "<defs>" +
+      "<linearGradient id='atLogoGrad' x1='0' y1='0' x2='36' y2='36' gradientUnits='userSpaceOnUse'>" +
+      "<stop offset='0%' stop-color='#38bdf8'/>" +
+      "<stop offset='55%' stop-color='#2563eb'/>" +
+      "<stop offset='100%' stop-color='#0f172a'/>" +
+      "</linearGradient>" +
+      "</defs>" +
+      "<rect x='1' y='1' width='34' height='34' rx='9' fill='url(#atLogoGrad)' stroke='#bae6fd' stroke-width='1.5'/>" +
+      "<path d='M18 7L28 13L18 19L8 13L18 7Z' fill='#ffffff' fill-opacity='0.95'/>" +
+      "<path d='M9.5 18.5L18 23.5L26.5 18.5' stroke='#7dd3fc' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/>" +
+      "<path d='M9.5 23.5L18 28.5L26.5 23.5' stroke='#38bdf8' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/>" +
+      "</svg>"
+    );
+  }
+
+  function applyCustomLogoDesigns() {
+    var allEls = document.querySelectorAll("div, span, a, button");
+    for (var i = 0; i < allEls.length; i++) {
+      var el = allEls[i];
+      if (el.getAttribute("data-at-logo-styled") === "1") continue;
+
+      var txt = (el.textContent || "").trim();
+      var rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+      if (!rect || rect.width === 0 || rect.height === 0) continue;
+
+      if (txt === "ASIATECH" && rect.height >= 24 && rect.height <= 64 && el.children.length === 0) {
+        el.setAttribute("data-at-logo-styled", "1");
+        el.style.cssText =
+          "display:inline-flex;align-items:center;gap:8px;padding:4px 10px 4px 6px;" +
+          "border-radius:10px;background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 65%,#0284c7 100%);" +
+          "border:1px solid rgba(125,211,252,0.55);box-shadow:0 4px 12px rgba(2,132,199,0.28);" +
+          "color:#ffffff;font-weight:800;letter-spacing:1.2px;font-size:15px;line-height:1;";
+        el.innerHTML = buildNewLogoSvg() + "<span>" + BRAND_TITLE + "</span>";
+      } else if (
+        (txt === "Asiatech" || txt === "ASIATECH") &&
+        rect.height > 0 &&
+        rect.height < 36 &&
+        rect.width < 140 &&
+        el.children.length === 0
+      ) {
+        el.setAttribute("data-at-logo-styled", "1");
+        el.style.cssText =
+          "display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;" +
+          "background:linear-gradient(90deg,#0284c7 0%,#2563eb 100%);color:#ffffff;" +
+          "border:1px solid #7dd3fc;font-weight:700;font-size:11px;letter-spacing:0.4px;" +
+          "box-shadow:0 2px 6px rgba(2,132,199,0.25);";
+        el.innerHTML =
+          "<span style='display:inline-block;width:7px;height:7px;border-radius:50%;background:#fde047;'></span>" +
+          "<span>" + BRAND_TITLE + "</span>";
+      }
+    }
+
+    var subNodes = document.querySelectorAll("div, span, p");
+    for (var j = 0; j < subNodes.length; j++) {
+      var subEl = subNodes[j];
+      if (subEl.getAttribute("data-at-sub-styled") === "1") continue;
+      var sTxt = (subEl.textContent || "").trim();
+      if (sTxt.indexOf("Electronics") !== -1 && sTxt.indexOf("Ombor") !== -1 && sTxt.length < 80 && subEl.children.length === 0) {
+        subEl.setAttribute("data-at-sub-styled", "1");
+        subEl.style.color = "#bae6fd";
+        subEl.style.letterSpacing = "0.4px";
+        subEl.textContent = BRAND_SUB;
+      }
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", applyCustomLogoDesigns);
+  } else {
+    applyCustomLogoDesigns();
+  }
+  setInterval(applyCustomLogoDesigns, 1200);
+})();
   </script>
 </body>
 </html>
