@@ -10368,6 +10368,170 @@
   }
   setInterval(applySavedEditsToTable, 1200);
 })();
+    (function () {
+  if (window.__asiatechProductSpecsReady) return;
+  window.__asiatechProductSpecsReady = true;
+
+  var EDIT_STORAGE_KEY = "asiatech_ms_uz_products_edits_v1";
+  var SPEC_FIELD_ID = "at-p-specs";
+  var SPEC_WRAP_ID = "at-p-specs-wrap";
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function loadEditsMap() {
+    try {
+      var raw = localStorage.getItem(EDIT_STORAGE_KEY);
+      var obj = raw ? JSON.parse(raw) : {};
+      return obj && typeof obj === "object" ? obj : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveEditsMap(map) {
+    try {
+      localStorage.setItem(EDIT_STORAGE_KEY, JSON.stringify(map));
+    } catch (e) {}
+  }
+
+  function findEditModalBox() {
+    var headings = document.querySelectorAll("div, span, h1, h2, h3, h4, b, strong");
+    for (var i = 0; i < headings.length; i++) {
+      var el = headings[i];
+      if ((el.textContent || "").trim() === "Mahsulotni tahrirlash" && el.offsetHeight > 0 && el.offsetHeight < 80) {
+        var box = el.parentElement;
+        for (var d = 0; d < 4 && box; d++) {
+          if (box.querySelector("input")) return box;
+          box = box.parentElement;
+        }
+      }
+    }
+    return null;
+  }
+
+  function getActiveProductKeyFromModal(modalBox) {
+    var codeInput = document.getElementById("at-p-code");
+    var nameInput = document.getElementById("at-p-name");
+    if (codeInput && (codeInput.value || "").trim()) return (codeInput.value || "").trim();
+    if (nameInput && (nameInput.value || "").trim()) return (nameInput.value || "").trim();
+
+    if (!modalBox) return "";
+    var inputs = modalBox.querySelectorAll("input[type='text'], input:not([type])");
+    if (inputs.length >= 2 && (inputs[1].value || "").trim()) return (inputs[1].value || "").trim();
+    if (inputs.length >= 1 && (inputs[0].value || "").trim()) return (inputs[0].value || "").trim();
+    return "";
+  }
+
+  function injectSpecsFieldIntoModal() {
+    var modalBox = findEditModalBox();
+    if (!modalBox) return;
+
+    if (!document.getElementById(SPEC_WRAP_ID)) {
+      var wrap = document.createElement("div");
+      wrap.id = SPEC_WRAP_ID;
+      wrap.style.cssText = "margin-top:10px;text-align:left;font-family:'Segoe UI',Arial,sans-serif;";
+
+      var lbl = document.createElement("label");
+      lbl.setAttribute("for", SPEC_FIELD_ID);
+      lbl.textContent = "Xarakteristika";
+      lbl.style.cssText = "display:block;font-size:12px;font-weight:700;color:#1e293b;margin-bottom:4px;";
+
+      var ta = document.createElement("textarea");
+      ta.id = SPEC_FIELD_ID;
+      ta.rows = 3;
+      ta.placeholder = "Masalan: 3V, 32 dyuym, 7 dona LED, uzunligi 620 mm, alyuminiy planka...";
+      ta.style.cssText =
+        "width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #94a3b8;" +
+        "border-radius:6px;font-size:12px;line-height:1.4;color:#0f172a;background:#ffffff;resize:vertical;";
+
+      wrap.appendChild(lbl);
+      wrap.appendChild(ta);
+
+      var inputs = modalBox.querySelectorAll("input, textarea, select");
+      var lastField = inputs.length ? inputs[inputs.length - 1] : null;
+      if (lastField && lastField.parentElement && lastField.parentElement.parentElement) {
+        lastField.parentElement.parentElement.appendChild(wrap);
+      } else {
+        modalBox.appendChild(wrap);
+      }
+
+      var keyNow = getActiveProductKeyFromModal(modalBox);
+      var mapNow = loadEditsMap();
+      if (keyNow && mapNow[keyNow] && mapNow[keyNow].specs) {
+        ta.value = mapNow[keyNow].specs;
+      }
+    }
+  }
+
+  function renderSpecsInProductsTable() {
+    var tables = document.querySelectorAll("table");
+    var map = loadEditsMap();
+
+    for (var t = 0; t < tables.length; t++) {
+      var ths = tables[t].querySelectorAll("thead th");
+      var hText = "";
+      for (var h = 0; h < ths.length; h++) {
+        hText += " " + (ths[h].textContent || "").trim().toLowerCase();
+      }
+      if (hText.indexOf("nomi") === -1) continue;
+
+      var trs = tables[t].querySelectorAll("tbody tr");
+      for (var r = 0; r < trs.length; r++) {
+        var tds = trs[r].querySelectorAll("td");
+        if (tds.length < 3) continue;
+        var nameCell = tds[1];
+        var codeCell = tds[2];
+        var key = (codeCell ? codeCell.textContent : "").trim() || (nameCell ? nameCell.textContent : "").trim();
+        var badge = nameCell ? nameCell.querySelector(".at-row-specs-note") : null;
+
+        if (key && map[key] && map[key].specs) {
+          if (!badge) {
+            badge = document.createElement("div");
+            badge.className = "at-row-specs-note";
+            badge.style.cssText =
+              "margin-top:3px;font-size:11px;color:#0369a1;background:#f0f9ff;" +
+              "padding:2px 6px;border-radius:4px;display:inline-block;line-height:1.3;";
+            nameCell.appendChild(badge);
+          }
+          badge.textContent = "Xarakteristika: " + map[key].specs;
+        } else if (badge) {
+          badge.remove();
+        }
+      }
+    }
+  }
+
+  document.addEventListener("click", function (e) {
+    var target = e.target && e.target.closest ? e.target.closest("button, a") : null;
+    if (!target) return;
+    var label = (target.textContent || "").trim().toLowerCase();
+
+    if (label.indexOf("saqlash") !== -1) {
+      var ta = document.getElementById(SPEC_FIELD_ID);
+      var modalBox = findEditModalBox();
+      var key = getActiveProductKeyFromModal(modalBox);
+      if (ta && key) {
+        var map = loadEditsMap();
+        var prev = map[key] && typeof map[key] === "object" ? map[key] : {};
+        prev.specs = (ta.value || "").trim();
+        map[key] = prev;
+        saveEditsMap(map);
+        setTimeout(renderSpecsInProductsTable, 120);
+      }
+    }
+  });
+
+  setInterval(function () {
+    injectSpecsFieldIntoModal();
+    renderSpecsInProductsTable();
+  }, 600);
+})();
   </script>
 </body>
 </html>
