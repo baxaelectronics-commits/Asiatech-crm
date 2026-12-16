@@ -12932,6 +12932,475 @@
     toggleHistoryView(true);
   };
 })();
+(function () {
+  if (window.__asiatechPaymentHistoryFixedReady) return;
+  window.__asiatechPaymentHistoryFixedReady = true;
+
+  var PAY_HISTORY_KEY = "asiatech_ms_uz_payment_history_v1";
+  var ORDERS_KEY = "asiatech_ms_uz_orders_v1";
+  var RETURN_MODAL_ID = "asiatech-return-note-modal-v2";
+  var HISTORY_PANEL_ID = "asiatech-payment-history-panel-v2";
+  var historyVisible = false;
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function cleanName(str) {
+    return String(str || "")
+      .replace(/Qarz sababi:.*$/i, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function parseNum(str) {
+    var s = String(str || "0")
+      .replace(/\s+/g, "")
+      .replace(/so'm/gi, "")
+      .replace(/,/g, ".");
+    var n = parseFloat(s);
+    return isNaN(n) ? 0 : n;
+  }
+
+  function fmtInt(num) {
+    var val = Math.round(Number(num) || 0);
+    return String(val).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  }
+
+  function plusDaysIso(days) {
+    var d = new Date(Date.now() + (Number(days) || 7) * 86400000);
+    var yyyy = d.getFullYear();
+    var mm = String(d.getMonth() + 1).padStart(2, "0");
+    var dd = String(d.getDate()).padStart(2, "0");
+    return yyyy + "-" + mm + "-" + dd;
+  }
+
+  function nowStr() {
+    var d = new Date();
+    var dd = String(d.getDate()).padStart(2, "0");
+    var mm = String(d.getMonth() + 1).padStart(2, "0");
+    var yyyy = d.getFullYear();
+    var hh = String(d.getHours()).padStart(2, "0");
+    var min = String(d.getMinutes()).padStart(2, "0");
+    return dd + "." + mm + "." + yyyy + " " + hh + ":" + min;
+  }
+
+  function loadHistory() {
+    try {
+      var raw = localStorage.getItem(PAY_HISTORY_KEY);
+      var arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveHistory(arr) {
+    try {
+      localStorage.setItem(PAY_HISTORY_KEY, JSON.stringify(arr));
+    } catch (e) {}
+  }
+
+  function calcRemainingDebt(clientName) {
+    var target = cleanName(clientName).toLowerCase();
+    if (!target) return 0;
+    try {
+      var raw = localStorage.getItem(ORDERS_KEY);
+      var orders = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(orders)) return 0;
+      var debt = 0;
+      for (var i = 0; i < orders.length; i++) {
+        var o = orders[i];
+        if (!o) continue;
+        var oc = cleanName(o.client || "").toLowerCase();
+        if (oc && (oc.indexOf(target) !== -1 || target.indexOf(oc) !== -1)) {
+          debt += Math.max(0, parseNum(o.total) - parseNum(o.paid));
+        }
+      }
+      return debt;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  function addHistoryRecord(rec) {
+    var arr = loadHistory();
+    arr.unshift({
+      id: "PH-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
+      paidAt: rec.paidAt || nowStr(),
+      client: cleanName(rec.client) || "Mijoz",
+      phone: String(rec.phone || "").trim(),
+      amount: Number(rec.amount) || 0,
+      remainingDebt: Number(rec.remainingDebt) || 0,
+      returnDate: rec.returnDate || plusDaysIso(7),
+      returnNote: String(rec.returnNote || "Qarz qaytnomasi").trim()
+    });
+    saveHistory(arr);
+  }
+
+  function printReturnSlip(rec) {
+    var w = window.open("", "_blank", "width=360,height=540");
+    if (!w) return;
+    w.document.open();
+    w.document.write(
+      "<!DOCTYPE html><html><head><title>Qaytnoma</title>" +
+      "<style>body{width:58mm;margin:0 auto;padding:8px;font-family:\"Segoe UI\",Arial,sans-serif;font-size:11px;color:#000;}" +
+      ".box{border-top:1px dashed #000;margin:6px 0;padding-top:6px;}@page{size:58mm auto;margin:0;}</style></head><body>" +
+      "<div style='text-align:center;font-weight:800;font-size:13px;'>ASIATECH QAYTNOMASI</div>" +
+      "<div style='text-align:center;font-size:10px;'>Uzun tumani ASIA TECH</div>" +
+      "<div class='box'>" +
+      "<div><b>Mijoz:</b> " + esc(rec.client) + "</div>" +
+      (rec.phone ? "<div><b>Tel:</b> " + esc(rec.phone) + "</div>" : "") +
+      "<div><b>To'lov vaqti:</b> " + esc(rec.paidAt) + "</div>" +
+      "<div><b>To'landi:</b> " + esc(fmtInt(rec.amount)) + " so'm</div>" +
+      "<div><b>Qolgan qarz:</b> " + esc(fmtInt(rec.remainingDebt)) + " so'm</div>" +
+      "</div>" +
+      "<div class='box' style='background:#f3f4f6;padding:6px;border-radius:4px;'>" +
+      "<div><b>Qaytnoma sanasi:</b> " + esc(rec.returnDate) + "</div>" +
+      "<div><b>Izoh:</b> " + esc(rec.returnNote || "Qarz qaytnomasi") + "</div>" +
+      "</div>" +
+      "<div style='text-align:center;margin-top:10px;font-size:10px;'>Imzo: _______________</div>" +
+      "</body></html>"
+    );
+    w.document.close();
+    w.focus();
+    setTimeout(function () {
+      w.print();
+      w.close();
+    }, 250);
+  }
+
+  function openReturnModal(initClient, initPhone, initAmount, editId) {
+    var old = document.getElementById(RETURN_MODAL_ID);
+    if (old) old.remove();
+
+    var list = loadHistory();
+    var item = null;
+    if (editId) {
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].id === editId) {
+          item = list[i];
+          break;
+        }
+      }
+    }
+
+    var cVal = item ? item.client : (initClient || "");
+    var pVal = item ? item.phone : (initPhone || "");
+    var aVal = item ? item.amount : (Number(initAmount) || 0);
+    var dVal = item ? item.returnDate : plusDaysIso(7);
+    var nVal = item ? item.returnNote : "Qolgan qarz qaytnomasi";
+
+    var modal = document.createElement("div");
+    modal.id = RETURN_MODAL_ID;
+    modal.style.cssText =
+      "position:fixed;inset:0;background:rgba(15,23,42,0.65);display:flex;align-items:center;" +
+      "justify-content:center;z-index:100001;padding:14px;font-family:\"Segoe UI\",Arial,sans-serif;";
+
+    modal.innerHTML =
+      "<div style='width:100%;max-width:460px;background:#ffffff;border-radius:10px;" +
+      "overflow:hidden;border:1px solid #cbd5e1;box-shadow:0 16px 40px rgba(15,23,42,0.32);'>" +
+      "<div style='padding:12px 16px;background:#0f172a;color:#ffffff;display:flex;justify-content:space-between;align-items:center;'>" +
+      "<span style='font-weight:700;font-size:14px;'>To'lov va Qaytnoma sanasi</span>" +
+      "<button type='button' id='at-rn2-x' style='background:none;border:none;color:#cbd5e1;font-size:20px;cursor:pointer;'>&times;</button>" +
+      "</div>" +
+      "<div style='padding:14px 16px;display:flex;flex-direction:column;gap:9px;font-size:12px;'>" +
+      "<div style='display:grid;grid-template-columns:1fr 1fr;gap:8px;'>" +
+      "<div><label style='display:block;font-weight:700;color:#334155;margin-bottom:2px;'>Mijoz ismi</label>" +
+      "<input type='text' id='at-rn2-client' value=\"" + esc(cVal) + "\" style='width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;' /></div>" +
+      "<div><label style='display:block;font-weight:700;color:#334155;margin-bottom:2px;'>Telefon</label>" +
+      "<input type='text' id='at-rn2-phone' value=\"" + esc(pVal) + "\" style='width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;' /></div>" +
+      "</div>" +
+      "<div style='display:grid;grid-template-columns:1fr 1fr;gap:8px;'>" +
+      "<div><label style='display:block;font-weight:700;color:#334155;margin-bottom:2px;'>To'langan summa</label>" +
+      "<input type='number' id='at-rn2-amount' min='0' value='" + Math.max(0, Math.round(aVal)) + "' style='width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;' /></div>" +
+      "<div><label style='display:block;font-weight:700;color:#b45309;margin-bottom:2px;'>Qaysi sanaga qaytnoma?</label>" +
+      "<input type='date' id='at-rn2-date' value=\"" + esc(dVal) + "\" style='width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #0284c7;border-radius:6px;font-weight:700;' /></div>" +
+      "</div>" +
+      "<div><label style='display:block;font-weight:700;color:#334155;margin-bottom:2px;'>Qaytnoma izohi</label>" +
+      "<input type='text' id='at-rn2-note' value=\"" + esc(nVal) + "\" style='width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;' /></div>" +
+      "</div>" +
+      "<div style='padding:10px 16px;background:#f8fafc;border-top:1px solid #e2e8f0;display:flex;justify-content:flex-end;gap:8px;'>" +
+      "<button type='button' id='at-rn2-cancel' style='padding:7px 12px;border:1px solid #cbd5e1;background:#fff;color:#334155;border-radius:6px;font-weight:600;cursor:pointer;'>Yopish</button>" +
+      "<button type='button' id='at-rn2-save' style='padding:7px 14px;border:none;background:#16a34a;color:#fff;border-radius:6px;font-weight:700;cursor:pointer;'>Saqlash</button>" +
+      "</div>" +
+      "</div>";
+
+    document.body.appendChild(modal);
+
+    function closeM() {
+      if (modal && modal.parentNode) modal.parentNode.removeChild(modal);
+    }
+
+    document.getElementById("at-rn2-x").onclick = closeM;
+    document.getElementById("at-rn2-cancel").onclick = closeM;
+    modal.addEventListener("click", function (ev) {
+      if (ev.target === modal) closeM();
+    });
+
+    document.getElementById("at-rn2-save").onclick = function () {
+      var cName = cleanName(document.getElementById("at-rn2-client").value) || "Mijoz";
+      var pNum = (document.getElementById("at-rn2-phone").value || "").trim();
+      var amt = Math.max(0, Number(document.getElementById("at-rn2-amount").value) || 0);
+      var rDate = document.getElementById("at-rn2-date").value || plusDaysIso(7);
+      var rNote = (document.getElementById("at-rn2-note").value || "").trim() || "Qarz qaytnomasi";
+      var rem = calcRemainingDebt(cName);
+
+      if (item) {
+        var all = loadHistory();
+        for (var j = 0; j < all.length; j++) {
+          if (all[j].id === item.id) {
+            all[j].client = cName;
+            all[j].phone = pNum;
+            all[j].amount = amt;
+            all[j].returnDate = rDate;
+            all[j].returnNote = rNote;
+            all[j].remainingDebt = rem;
+            break;
+          }
+        }
+        saveHistory(all);
+      } else {
+        addHistoryRecord({
+          paidAt: nowStr(),
+          client: cName,
+          phone: pNum,
+          amount: amt,
+          remainingDebt: rem,
+          returnDate: rDate,
+          returnNote: rNote
+        });
+      }
+
+      closeM();
+      renderHistoryTable();
+    };
+  }
+
+  function renderHistoryTable() {
+    var panel = document.getElementById(HISTORY_PANEL_ID);
+    if (!panel) return;
+
+    var dEl = document.getElementById("at-ph2-date");
+    var cEl = document.getElementById("at-ph2-client");
+    var dFilter = dEl ? dEl.value : "";
+    var cFilter = cEl ? (cEl.value || "").trim().toLowerCase() : "";
+
+    var rows = loadHistory();
+    var list = [];
+    var sumPaid = 0;
+
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      var okDate = !dFilter || r.returnDate === dFilter || (r.paidAt || "").indexOf(dFilter) !== -1;
+      var okClient = !cFilter || (r.client || "").toLowerCase().indexOf(cFilter) !== -1 || (r.phone || "").indexOf(cFilter) !== -1;
+      if (okDate && okClient) {
+        list.push(r);
+        sumPaid += Number(r.amount) || 0;
+      }
+    }
+
+    var sumNode = document.getElementById("at-ph2-sum");
+    if (sumNode) sumNode.textContent = fmtInt(sumPaid) + " so'm";
+
+    var tbody = document.getElementById("at-ph2-tbody");
+    if (!tbody) return;
+
+    if (!list.length) {
+      tbody.innerHTML =
+        "<tr><td colspan='7' style='padding:16px;text-align:center;color:#64748b;'>" +
+        "Hozircha to'lov tarixi yoki qaytnoma yozuvi yo'q. '+ Qaytnoma qo'shish' tugmasi orqali sanani belgilashingiz mumkin." +
+        "</td></tr>";
+      return;
+    }
+
+    var html = "";
+    for (var j = 0; j < list.length; j++) {
+      var item = list[j];
+      html +=
+        "<tr>" +
+        "<td style='padding:8px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#334155;'>" + esc(item.paidAt) + "</td>" +
+        "<td style='padding:8px;border-bottom:1px solid #e2e8f0;font-size:12px;font-weight:700;color:#0f172a;'>" +
+        esc(item.client) +
+        (item.phone ? "<div style='font-size:11px;color:#64748b;font-weight:400;'>" + esc(item.phone) + "</div>" : "") +
+        "</td>" +
+        "<td style='padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;font-size:12px;font-weight:700;color:#16a34a;'>" +
+        esc(fmtInt(item.amount)) + " so'm</td>" +
+        "<td style='padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;font-size:12px;font-weight:700;color:#b91c1c;'>" +
+        esc(fmtInt(item.remainingDebt)) + " so'm</td>" +
+        "<td style='padding:8px;border-bottom:1px solid #e2e8f0;font-size:12px;'>" +
+        "<span style='display:inline-block;padding:2px 8px;border-radius:5px;background:#fef3c7;color:#b45309;font-weight:700;'>" +
+        esc(item.returnDate || "-") + "</span></td>" +
+        "<td style='padding:8px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#334155;'>" + esc(item.returnNote || "") + "</td>" +
+        "<td style='padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;white-space:nowrap;'>" +
+        "<button type='button' class='at-ph2-edit' data-id='" + esc(item.id) + "' " +
+        "style='padding:4px 8px;border:1px solid #0284c7;background:#e0f2fe;color:#0369a1;border-radius:5px;font-size:11px;font-weight:700;cursor:pointer;margin-right:4px;'>Sana</button>" +
+        "<button type='button' class='at-ph2-print' data-id='" + esc(item.id) + "' " +
+        "style='padding:4px 8px;border:none;background:#0f172a;color:#fff;border-radius:5px;font-size:11px;font-weight:700;cursor:pointer;'>Chop etish</button>" +
+        "</td>" +
+        "</tr>";
+    }
+    tbody.innerHTML = html;
+
+    var eBtns = tbody.querySelectorAll(".at-ph2-edit");
+    for (var eb = 0; eb < eBtns.length; eb++) {
+      eBtns[eb].onclick = function () {
+        openReturnModal("", "", 0, this.getAttribute("data-id"));
+      };
+    }
+
+    var pBtns = tbody.querySelectorAll(".at-ph2-print");
+    for (var pb = 0; pb < pBtns.length; pb++) {
+      pBtns[pb].onclick = function () {
+        var id = this.getAttribute("data-id");
+        var all = loadHistory();
+        for (var k = 0; k < all.length; k++) {
+          if (all[k].id === id) {
+            printReturnSlip(all[k]);
+            break;
+          }
+        }
+      };
+    }
+  }
+
+  function findDebtBlock() {
+    var all = document.querySelectorAll("div, h1, h2, h3, span");
+    for (var i = 0; i < all.length; i++) {
+      var t = (all[i].textContent || "").trim();
+      if (t.indexOf("CRM — Mijozlar qarzdorligi") !== -1 && t.length < 90) {
+        return all[i].parentElement || all[i];
+      }
+    }
+    return null;
+  }
+
+  function setHistoryMode(show) {
+    historyVisible = Boolean(show);
+    var anchor = findDebtBlock();
+    var parent = anchor && anchor.parentElement ? anchor.parentElement : document.body;
+
+    var panel = document.getElementById(HISTORY_PANEL_ID);
+    if (!panel) {
+      panel = document.createElement("div");
+      panel.id = HISTORY_PANEL_ID;
+      panel.style.cssText =
+        "margin:12px auto;max-width:1280px;background:#ffffff;border:1px solid #cbd5e1;" +
+        "border-radius:10px;padding:14px;box-shadow:0 8px 24px rgba(15,23,42,0.1);display:none;";
+
+      panel.innerHTML =
+        "<div style='display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;'>" +
+        "<div style='display:flex;align-items:center;gap:10px;'>" +
+        "<span style='font-size:15px;font-weight:800;color:#0f172a;'>To'lovlar tarixi va Qaytnoma sanasi</span>" +
+        "<button type='button' id='at-ph2-back' style='padding:5px 10px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;'>&larr; Qarzdor mijozlar</button>" +
+        "</div>" +
+        "<div style='display:flex;align-items:center;gap:8px;flex-wrap:wrap;'>" +
+        "<input type='date' id='at-ph2-date' style='padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;' />" +
+        "<input type='text' id='at-ph2-client' placeholder='Mijoz yoki telefon...' style='padding:6px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;' />" +
+        "<button type='button' id='at-ph2-add' style='padding:6px 12px;border:none;background:#0284c7;color:#fff;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;'>+ Qaytnoma qo'shish</button>" +
+        "<span style='padding:6px 10px;border-radius:6px;background:#dcfce7;color:#15803d;font-weight:800;font-size:12px;'>Jami: <span id='at-ph2-sum'>0 so'm</span></span>" +
+        "</div>" +
+        "</div>" +
+        "<div style='overflow-x:auto;border:1px solid #e2e8f0;border-radius:8px;'>" +
+        "<table style='width:100%;border-collapse:collapse;'>" +
+        "<thead><tr style='background:#f8fafc;color:#475569;font-size:11px;text-align:left;'>" +
+        "<th style='padding:8px;'>To'lov sanasi</th>" +
+        "<th style='padding:8px;'>Mijoz</th>" +
+        "<th style='padding:8px;text-align:right;'>To'langan summa</th>" +
+        "<th style='padding:8px;text-align:right;'>Qolgan qarz</th>" +
+        "<th style='padding:8px;'>Qaytnoma sanasi</th>" +
+        "<th style='padding:8px;'>Izoh</th>" +
+        "<th style='padding:8px;text-align:right;'>Amallar</th>" +
+        "</tr></thead>" +
+        "<tbody id='at-ph2-tbody'></tbody>" +
+        "</table>" +
+        "</div>";
+
+      if (anchor && anchor.parentNode) {
+        anchor.parentNode.insertBefore(panel, anchor.nextSibling);
+      } else {
+        document.body.appendChild(panel);
+      }
+
+      document.getElementById("at-ph2-back").onclick = function () {
+        setHistoryMode(false);
+      };
+      document.getElementById("at-ph2-date").onchange = renderHistoryTable;
+      document.getElementById("at-ph2-client").oninput = renderHistoryTable;
+      document.getElementById("at-ph2-add").onclick = function () {
+        openReturnModal("", "", 0, "");
+      };
+    }
+
+    if (anchor && parent) {
+      var children = parent.children;
+      for (var i = 0; i < children.length; i++) {
+        var ch = children[i];
+        if (ch === panel) continue;
+        if (ch === anchor || ch.contains(anchor)) {
+          ch.style.display = historyVisible ? "none" : "";
+        }
+      }
+    }
+
+    panel.style.display = historyVisible ? "block" : "none";
+    if (historyVisible) {
+      renderHistoryTable();
+    }
+  }
+
+  document.addEventListener("click", function (e) {
+    var el = e.target && e.target.closest ? e.target.closest("a, button, div, span, li") : null;
+    if (!el) return;
+    var text = (el.textContent || "").replace(/\s+/g, " ").trim().toLowerCase();
+
+    if (text === "to'lovlar tarixi" || text.indexOf("to'lovlar tarixi") === 0 && text.length < 25) {
+      e.preventDefault();
+      e.stopPropagation();
+      setHistoryMode(true);
+      return;
+    }
+
+    if (text === "qarzdor mijozlar" || text.indexOf("qarzdor mijozlar") === 0 && text.length < 25) {
+      setHistoryMode(false);
+      return;
+    }
+
+    if (text.indexOf("to'lovni o'tkazish") !== -1 || text.indexOf("qayta saqlash") !== -1) {
+      var box = el.closest("div[style*='position:fixed']");
+      if (box) {
+        var inputs = box.querySelectorAll("input");
+        var cName = "";
+        var pNum = "";
+        var amt = 0;
+        for (var i = 0; i < inputs.length; i++) {
+          var v = (inputs[i].value || "").trim();
+          var ph = (inputs[i].getAttribute("placeholder") || "").toLowerCase();
+          if (inputs[i].type === "number" && !amt) {
+            amt = parseNum(v);
+          } else if (!cName && v && ph.indexOf("telefon") === -1 && v.indexOf("+998") !== 0) {
+            cName = cleanName(v);
+          } else if (!pNum && (v.indexOf("+998") !== -1 || ph.indexOf("telefon") !== -1)) {
+            pNum = v;
+          }
+        }
+        if (amt > 0) {
+          setTimeout(function () {
+            openReturnModal(cName, pNum, amt, "");
+          }, 180);
+        }
+      }
+    }
+  }, true);
+
+  window.asiatechOpenPaymentHistory = function () {
+    setHistoryMode(true);
+  };
+})();
 
   </script>
 </body>
