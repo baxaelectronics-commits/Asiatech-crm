@@ -11697,6 +11697,159 @@
   }
   setInterval(enhanceDebtTable, 1200);
 })();
+(function () {
+  if (window.__asiatechReceiptOrdersViewReady) return;
+  window.__asiatechReceiptOrdersViewReady = true;
+
+  var ORDERS_KEY = "asiatech_ms_uz_orders_v1";
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function cleanDirtyLabel(str) {
+    return String(str || "")
+      .replace(/Qarz sababi:.*$/i, "")
+      .replace(/Buyurtma bo'yicha qarz.*$/i, "")
+      .replace(/Chek №[A-Z0-9_-]+/gi, "")
+      .trim();
+  }
+
+  function parseSum(str) {
+    var s = String(str || "0")
+      .replace(/\s+/g, "")
+      .replace(/so'm/gi, "")
+      .replace(/,/g, ".");
+    var n = parseFloat(s);
+    return isNaN(n) ? 0 : n;
+  }
+
+  function formatCleanInt(num) {
+    var val = Math.round(Number(num) || 0);
+    return String(val).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  }
+
+  function loadOrders() {
+    try {
+      var raw = localStorage.getItem(ORDERS_KEY);
+      var arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function findOrdersForClient(clientName) {
+    var cleanName = cleanDirtyLabel(clientName).toLowerCase();
+    var all = loadOrders();
+    var matched = [];
+
+    for (var i = 0; i < all.length; i++) {
+      var o = all[i];
+      if (!o) continue;
+      var oClient = cleanDirtyLabel(o.client || "").toLowerCase();
+      if (!cleanName || (oClient && (oClient.indexOf(cleanName) !== -1 || cleanName.indexOf(oClient) !== -1))) {
+        matched.push(o);
+      }
+    }
+
+    if (!matched.length && all.length) {
+      matched = all.slice(0, 3);
+    }
+    return matched;
+  }
+
+  function hydrateReceiptModalWithOrders() {
+    var headings = document.querySelectorAll("div, h1, h2, h3, h4, span");
+    var titleEl = null;
+
+    for (var i = 0; i < headings.length; i++) {
+      var t = (headings[i].textContent || "").trim();
+      if (t.indexOf("Chek №") === 0 && t.length < 220) {
+        titleEl = headings[i];
+        break;
+      }
+    }
+    if (!titleEl) return;
+
+    var modalBox = titleEl.parentElement;
+    while (modalBox && modalBox !== document.body) {
+      if (modalBox.querySelector("table") || (modalBox.textContent || "").indexOf("Nima xarid qilgan") !== -1) {
+        break;
+      }
+      modalBox = modalBox.parentElement;
+    }
+    if (!modalBox || modalBox === document.body) return;
+
+    var clientInput = modalBox.querySelector("input");
+    var rawClient = clientInput ? cleanDirtyLabel(clientInput.value) : "";
+    if (clientInput && (clientInput.value || "").indexOf("Qarz sababi:") !== -1) {
+      clientInput.value = rawClient || "Mijoz";
+    }
+
+    var clientOrders = findOrdersForClient(rawClient);
+    var holder = modalBox.querySelector(".at-receipt-orders-box");
+
+    if (!holder) {
+      holder = document.createElement("div");
+      holder.className = "at-receipt-orders-box";
+      holder.style.cssText =
+        "margin-top:8px;margin-bottom:8px;padding:8px 10px;background:#f8fafc;" +
+        "border:1px solid #cbd5e1;border-radius:8px;font-size:12px;";
+
+      var targetTable = modalBox.querySelector("table");
+      if (targetTable && targetTable.parentNode) {
+        targetTable.parentNode.insertBefore(holder, targetTable);
+      } else {
+        modalBox.appendChild(holder);
+      }
+    }
+
+    if (!clientOrders.length) {
+      holder.innerHTML =
+        "<div style='font-weight:700;color:#334155;'>Buyurtmalar:</div>" +
+        "<div style='color:#64748b;font-size:11px;margin-top:3px;'>Saqlangan buyurtmalar topilmadi.</div>";
+      return;
+    }
+
+    var listHtml = "<div style='font-weight:700;color:#0f172a;margin-bottom:6px;'>Mijoz buyurtmalari (" + clientOrders.length + " ta):</div>";
+    for (var j = 0; j < clientOrders.length; j++) {
+      var ord = clientOrders[j];
+      var tot = parseSum(ord.total);
+      var pd = parseSum(ord.paid);
+      var rem = Math.max(0, tot - pd);
+
+      listHtml +=
+        "<div style='display:flex;justify-content:space-between;align-items:center;" +
+        "padding:5px 8px;background:#ffffff;border:1px solid #e2e8f0;border-radius:6px;margin-bottom:4px;'>" +
+        "<div>" +
+        "<span style='font-weight:800;color:#0284c7;'>Buyurtma #" + esc(ord.number) + "</span> " +
+        "<span style='color:#64748b;font-size:11px;'>(" + esc(ord.date || "") + ")</span>" +
+        (ord.itemsText
+          ? "<div style='font-size:11px;color:#334155;margin-top:2px;'>Tovarlar: " + esc(ord.itemsText) + "</div>"
+          : "") +
+        "</div>" +
+        "<div style='text-align:right;font-size:11px;'>" +
+        "<div style='font-weight:700;color:#0f172a;'>Jami: " + formatCleanInt(tot) + " so'm</div>" +
+        "<div style='color:#b91c1c;font-weight:700;'>Qoldiq: " + formatCleanInt(rem) + " so'm</div>" +
+        "</div>" +
+        "</div>";
+    }
+
+    holder.innerHTML = listHtml;
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", hydrateReceiptModalWithOrders);
+  } else {
+    hydrateReceiptModalWithOrders();
+  }
+  setInterval(hydrateReceiptModalWithOrders, 800);
+})();
 
   </script>
 </body>
