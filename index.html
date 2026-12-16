@@ -11681,6 +11681,170 @@
   }
   setInterval(bindLabelButtons, 1000);
 })();
+    (function () {
+  if (window.__asiatechClientTelegramNotifyReady) return;
+  window.__asiatechClientTelegramNotifyReady = true;
+
+  var BOT_TOKEN = "YOUR_TELEGRAM_BOT_TOKEN";
+  var DEFAULT_CHAT_ID = "YOUR_TELEGRAM_CHAT_ID";
+  var GAS_WEBAPP_URL = "";
+  var SENT_LOG_KEY = "asiatech_ms_uz_tg_notified_v1";
+
+  var lastAutoKey = "";
+  var debounceTimer = null;
+
+  function loadSentMap() {
+    try {
+      var raw = localStorage.getItem(SENT_LOG_KEY);
+      var obj = raw ? JSON.parse(raw) : {};
+      return obj && typeof obj === "object" ? obj : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveSentMap(map) {
+    try {
+      localStorage.setItem(SENT_LOG_KEY, JSON.stringify(map));
+    } catch (e) {}
+  }
+
+  function normalizePhone(raw) {
+    return String(raw || "").replace(/[^\d+]/g, "").trim();
+  }
+
+  function findClientFields() {
+    var inputs = document.querySelectorAll("input, textarea");
+    var nameInp = null;
+    var phoneInp = null;
+    var orderNo = "";
+
+    for (var i = 0; i < inputs.length; i++) {
+      var el = inputs[i];
+      var ph = (el.getAttribute("placeholder") || "").toLowerCase();
+      var val = (el.value || "").trim();
+
+      if (!nameInp && (ph.indexOf("mijoz") !== -1 || ph.indexOf("kontragent") !== -1)) {
+        nameInp = el;
+      }
+      if (!phoneInp && (ph.indexOf("telefon") !== -1 || ph.indexOf("+998") !== -1 || ph.indexOf("nomer") !== -1)) {
+        phoneInp = el;
+      }
+      if (!orderNo && /^\d{2,6}$/.test(val)) {
+        orderNo = val;
+      }
+    }
+
+    return {
+      nameInp: nameInp,
+      phoneInp: phoneInp,
+      clientName: nameInp ? (nameInp.value || "").trim() : "",
+      phone: phoneInp ? normalizePhone(phoneInp.value || "") : "",
+      orderNo: orderNo
+    };
+  }
+
+  function sendTelegramMessage(payloadObj) {
+    var textLines = [
+      "ASIATECH CRM — Yangi mijoz ma'lumoti",
+      "Mijoz: " + payloadObj.clientName,
+      "Telefon: " + payloadObj.phone
+    ];
+    if (payloadObj.orderNo) {
+      textLines.push("Buyurtma N: " + payloadObj.orderNo);
+    }
+    textLines.push("Vaqt: " + new Date().toLocaleString("uz-UZ"));
+    var messageText = textLines.join("\n");
+
+    if (GAS_WEBAPP_URL) {
+      fetch(GAS_WEBAPP_URL, {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: DEFAULT_CHAT_ID,
+          text: messageText,
+          clientName: payloadObj.clientName,
+          phone: payloadObj.phone,
+          orderNo: payloadObj.orderNo
+        })
+      }).catch(function () {});
+      return;
+    }
+
+    if (!BOT_TOKEN || BOT_TOKEN === "YOUR_TELEGRAM_BOT_TOKEN" || !DEFAULT_CHAT_ID || DEFAULT_CHAT_ID === "YOUR_TELEGRAM_CHAT_ID") {
+      return;
+    }
+
+    var url = "https://api.telegram.org/bot" + encodeURIComponent(BOT_TOKEN) + "/sendMessage";
+    var body = new URLSearchParams();
+    body.append("chat_id", DEFAULT_CHAT_ID);
+    body.append("text", messageText);
+
+    fetch(url, {
+      method: "POST",
+      body: body
+    }).catch(function () {});
+  }
+
+  function checkAndNotify(forceSend) {
+    var info = findClientFields();
+    var digitsOnly = info.phone.replace(/\D/g, "");
+    if (!info.clientName || digitsOnly.length < 9) return;
+
+    var pairKey = info.clientName.toLowerCase() + "|" + digitsOnly;
+    var sentMap = loadSentMap();
+
+    if (!forceSend && (sentMap[pairKey] || pairKey === lastAutoKey)) {
+      return;
+    }
+
+    lastAutoKey = pairKey;
+    sentMap[pairKey] = Date.now();
+    saveSentMap(sentMap);
+
+    sendTelegramMessage({
+      clientName: info.clientName,
+      phone: info.phone,
+      orderNo: info.orderNo
+    });
+  }
+
+  document.addEventListener("input", function (e) {
+    var el = e.target;
+    if (!el || !el.getAttribute) return;
+    var ph = (el.getAttribute("placeholder") || "").toLowerCase();
+    if (
+      ph.indexOf("mijoz") !== -1 ||
+      ph.indexOf("kontragent") !== -1 ||
+      ph.indexOf("telefon") !== -1 ||
+      ph.indexOf("+998") !== -1 ||
+      ph.indexOf("nomer") !== -1
+    ) {
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(function () {
+        checkAndNotify(false);
+      }, 900);
+    }
+  });
+
+  document.addEventListener("click", function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest("button, a") : null;
+    if (!btn) return;
+    var txt = (btn.textContent || "").trim().toLowerCase();
+    if (txt.indexOf("yangi mijoz") !== -1 || txt.indexOf("saqlash") !== -1) {
+      checkAndNotify(true);
+    }
+  });
+
+  window.asiatechSendClientToTelegram = function (clientName, phone, orderNo) {
+    sendTelegramMessage({
+      clientName: String(clientName || "").trim(),
+      phone: normalizePhone(phone || ""),
+      orderNo: String(orderNo || "").trim()
+    });
+  };
+})();
   </script>
 </body>
 </html>
