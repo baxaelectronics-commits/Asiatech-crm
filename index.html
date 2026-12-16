@@ -10055,6 +10055,154 @@
 
   loadOneYearOrders();
 })();
+    (function () {
+  if (window.__asiatechOrderHistoryReady) return;
+  window.__asiatechOrderHistoryReady = true;
+
+  var ORDERS_KEY = "asiatech_ms_uz_orders_v1";
+  var ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+  var PANEL_ID = "asiatech-order-history-panel";
+
+  function getOrdersSafe() {
+    try {
+      var raw = localStorage.getItem(ORDERS_KEY);
+      var parsed = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(parsed)) return [];
+      var cutoff = Date.now() - ONE_YEAR_MS;
+      return parsed.filter(function (item) {
+        if (!item || typeof item !== "object") return false;
+        var dateStr = item.createdAt || item.date || item.sana || item.created || item.timestamp;
+        if (!dateStr) return true;
+        var ts = new Date(dateStr).getTime();
+        return isNaN(ts) ? true : ts >= cutoff;
+      });
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function findOrdersHost() {
+    var nodes = document.querySelectorAll("button, a, div, span, li");
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      if (el.closest("#" + PANEL_ID) || el.closest("#at-online-sync-widget")) continue;
+      var txt = (el.textContent || "").trim();
+      if (txt === "Xaridor buyurtmalari" && el.offsetHeight > 0 && el.offsetHeight < 80) {
+        var parent = el.parentElement;
+        for (var d = 0; d < 5 && parent; d++) {
+          if (parent.nextElementSibling && parent.nextElementSibling.offsetHeight >= 0) {
+            return parent.nextElementSibling;
+          }
+          parent = parent.parentElement;
+        }
+      }
+    }
+    return document.querySelector("main") || document.body;
+  }
+
+  function formatOrderDate(item) {
+    var raw = item.createdAt || item.date || item.sana || item.created || item.timestamp;
+    if (!raw) return "—";
+    var dt = new Date(raw);
+    if (isNaN(dt.getTime())) return String(raw);
+    return dt.toLocaleString("uz-UZ", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit"
+    });
+  }
+
+  function formatSum(val) {
+    if (val === undefined || val === null || val === "") return "—";
+    var num = Number(String(val).replace(/[^\d.-]/g, ""));
+    if (!isNaN(num) && isFinite(num)) {
+      return num.toLocaleString("uz-UZ") + " so'm";
+    }
+    return String(val);
+  }
+
+  function renderOrderHistory() {
+    var host = findOrdersHost();
+    if (!host) return;
+
+    var existing = document.getElementById(PANEL_ID);
+    var hostText = (host.textContent || "").replace(/\s+/g, " ").trim();
+    var hasNativeTable = !!host.querySelector("table:not([data-at-history='1'])");
+
+    if (hasNativeTable && hostText.length > 120) {
+      if (existing) existing.remove();
+      return;
+    }
+
+    var orders = getOrdersSafe();
+    var panel = existing || document.createElement("div");
+    panel.id = PANEL_ID;
+    panel.style.cssText =
+      "margin:12px 16px 24px 16px;background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;" +
+      "box-shadow:0 4px 14px rgba(15,23,42,0.06);overflow:hidden;font-family:'Segoe UI',Arial,sans-serif;";
+
+    var headerHtml =
+      "<div style='display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;" +
+      "padding:12px 16px;background:#f8fafc;border-bottom:1px solid #e2e8f0;'>" +
+      "<div style='font-weight:700;font-size:14px;color:#0f172a;'>" +
+      "Xaridor buyurtmalari tarixi (365 kun) — <span style='color:#0284c7;'>" + orders.length + " ta</span>" +
+      "</div>" +
+      "<button type='button' id='at-refresh-orders-btn' style='padding:5px 10px;border-radius:6px;" +
+      "border:1px solid #0284c7;background:#0284c7;color:#ffffff;font-size:12px;font-weight:600;cursor:pointer;'>" +
+      "Yangilash</button></div>";
+
+    var bodyHtml = "";
+    if (!orders.length) {
+      bodyHtml =
+        "<div style='padding:24px 16px;text-align:center;color:#64748b;font-size:13px;'>" +
+        "Hozircha oxirgi 365 kunlik buyurtmalar topilmadi (<code>asiatech_ms_uz_orders_v1</code> bo'sh)." +
+        "</div>";
+    } else {
+      var rows = orders.map(function (o, idx) {
+        var client = o.client || o.customer || o.mijoz || o.name || o.ismi || "—";
+        var phone = o.phone || o.tel || o.telefon || "";
+        var product = o.product || o.item || o.mahsulot || o.title || o.tovar || "—";
+        var amount = o.total || o.sum || o.summa || o.price || o.amount || "";
+        var status = o.status || o.holat || "Qabul qilingan";
+
+        return (
+          "<tr style='border-bottom:1px solid #e2e8f0;background:" + (idx % 2 === 0 ? "#ffffff" : "#f8fafc") + ";'>" +
+          "<td style='padding:9px 12px;font-size:12px;color:#475569;'>" + (idx + 1) + "</td>" +
+          "<td style='padding:9px 12px;font-size:12px;color:#334155;white-space:nowrap;'>" + formatOrderDate(o) + "</td>" +
+          "<td style='padding:9px 12px;font-size:12px;font-weight:600;color:#0f172a;'>" +
+          String(client) + (phone ? "<div style='font-size:11px;font-weight:400;color:#64748b;'>" + String(phone) + "</div>" : "") +
+          "</td>" +
+          "<td style='padding:9px 12px;font-size:12px;color:#1e293b;'>" + String(product) + "</td>" +
+          "<td style='padding:9px 12px;font-size:12px;font-weight:600;color:#0f172a;white-space:nowrap;'>" + formatSum(amount) + "</td>" +
+          "<td style='padding:9px 12px;font-size:12px;'><span style='padding:2px 8px;border-radius:999px;" +
+          "background:#e0f2fe;color:#0369a1;font-weight:600;font-size:11px;'>" + String(status) + "</span></td>" +
+          "</tr>"
+        );
+      }).join("");
+
+      bodyHtml =
+        "<div style='overflow-x:auto;'><table data-at-history='1' style='width:100%;border-collapse:collapse;text-align:left;'>" +
+        "<thead><tr style='background:#f1f5f9;border-bottom:1px solid #cbd5e1;color:#334155;font-size:12px;'>" +
+        "<th style='padding:9px 12px;'>#</th>" +
+        "<th style='padding:9px 12px;'>Sana</th>" +
+        "<th style='padding:9px 12px;'>Xaridor</th>" +
+        "<th style='padding:9px 12px;'>Buyurtma / Tovar</th>" +
+        "<th style='padding:9px 12px;'>Summa</th>" +
+        "<th style='padding:9px 12px;'>Holat</th>" +
+        "</tr></thead><tbody>" + rows + "</tbody></table></div>";
+    }
+
+    panel.innerHTML = headerHtml + bodyHtml;
+    if (!existing) {
+      host.prepend(panel);
+    }
+
+    var btn = document.getElementById("at-refresh-orders-btn");
+    if (btn) {
+      btn.onclick = renderOrderHistory;
+    }
   </script>
 </body>
 </html>
