@@ -12498,6 +12498,272 @@
     initAuthGuard();
   }
 })();
+(function () {
+  if (window.__asiatechCleanRegOnlyReady) return;
+  window.__asiatechCleanRegOnlyReady = true;
+
+  var USERS_KEY = "asiatech_ms_uz_users_reg_v1";
+  var SESSION_KEY = "asiatech_ms_uz_session_reg_v1";
+  var MODAL_ID = "asiatech-reg-login-box";
+  var mode = "register";
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function hashPass(p) {
+    var s = String(p || "");
+    var h = 5381;
+    for (var i = 0; i < s.length; i++) {
+      h = ((h << 5) + h) + s.charCodeAt(i);
+    }
+    return "p_" + (h >>> 0).toString(16);
+  }
+
+  function readUsers() {
+    try {
+      var raw = localStorage.getItem(USERS_KEY);
+      var arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function writeUsers(arr) {
+    try {
+      localStorage.setItem(USERS_KEY, JSON.stringify(arr));
+    } catch (e) {}
+  }
+
+  function readSession() {
+    try {
+      var raw = localStorage.getItem(SESSION_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function writeSession(obj) {
+    try {
+      if (obj) localStorage.setItem(SESSION_KEY, JSON.stringify(obj));
+      else localStorage.removeItem(SESSION_KEY);
+    } catch (e) {}
+  }
+
+  function validEmail(em) {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(em || "").trim());
+  }
+
+  function showUserBar(sess) {
+    if (!sess || !sess.login) return;
+    var oldBar = document.getElementById("at-reg-user-bar");
+    if (oldBar) oldBar.remove();
+
+    var bar = document.createElement("div");
+    bar.id = "at-reg-user-bar";
+    bar.style.cssText =
+      "position:fixed;bottom:12px;right:12px;z-index:2147483640;display:flex;align-items:center;" +
+      "gap:8px;padding:6px 10px;border-radius:8px;background:#0f172a;color:#ffffff;" +
+      "border:1px solid #38bdf8;font-size:11px;font-family:Arial,sans-serif;";
+
+    bar.innerHTML =
+      "<span>Login: <b>" + esc(sess.login) + "</b></span>" +
+      "<button type='button' id='at-reg-logout' style='padding:3px 8px;border:none;border-radius:5px;" +
+      "background:#ef4444;color:#ffffff;font-weight:700;cursor:pointer;'>Chiqish</button>";
+
+    document.body.appendChild(bar);
+
+    document.getElementById("at-reg-logout").onclick = function () {
+      writeSession(null);
+      bar.remove();
+      openRegModal("login");
+    };
+  }
+
+  function openRegModal(startMode) {
+    mode = startMode === "login" ? "login" : "register";
+    var old = document.getElementById(MODAL_ID);
+    if (old) old.remove();
+
+    var wrap = document.createElement("div");
+    wrap.id = MODAL_ID;
+    wrap.style.cssText =
+      "position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(15,23,42,0.75);" +
+      "display:flex;align-items:center;justify-content:center;z-index:2147483647;padding:14px;" +
+      "font-family:Arial,sans-serif;";
+
+    wrap.innerHTML =
+      "<div style='width:100%;max-width:400px;background:#ffffff;color:#0f172a;border-radius:12px;" +
+      "overflow:hidden;border:1px solid #cbd5e1;box-shadow:0 18px 42px rgba(0,0,0,0.35);'>" +
+      "<div style='padding:14px 16px;background:#0f172a;color:#ffffff;'>" +
+      "<div style='font-size:15px;font-weight:800;'>ASIATECH — Registratsiya va Kirish</div>" +
+      "<div style='font-size:11px;color:#bae6fd;margin-top:2px;'>Login, Email va Parol orqali akkaunt yarating</div>" +
+      "</div>" +
+      "<div style='display:flex;border-bottom:1px solid #e2e8f0;background:#f8fafc;'>" +
+      "<button type='button' id='at-m-reg-tab' style='flex:1;padding:10px;border:none;font-size:12px;font-weight:700;cursor:pointer;" +
+      (mode === "register" ? "background:#ffffff;color:#0284c7;border-bottom:2px solid #0284c7;" : "background:#f8fafc;color:#475569;") +
+      "'>Registratsiya</button>" +
+      "<button type='button' id='at-m-log-tab' style='flex:1;padding:10px;border:none;font-size:12px;font-weight:700;cursor:pointer;" +
+      (mode === "login" ? "background:#ffffff;color:#0284c7;border-bottom:2px solid #0284c7;" : "background:#f8fafc;color:#475569;") +
+      "'>Kirish</button>" +
+      "</div>" +
+      "<div style='padding:16px;display:flex;flex-direction:column;gap:10px;font-size:12px;background:#ffffff;'>" +
+      "<div>" +
+      "<label style='display:block;font-weight:700;margin-bottom:3px;color:#0f172a;'>Login</label>" +
+      "<input type='text' id='at-f-login' placeholder='Login kiriting' " +
+      "style='width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #94a3b8;border-radius:7px;background:#ffffff;color:#0f172a;' />" +
+      "</div>" +
+      "<div id='at-f-email-row' style='display:" + (mode === "register" ? "block" : "none") + ";'>" +
+      "<label style='display:block;font-weight:700;margin-bottom:3px;color:#0f172a;'>Email</label>" +
+      "<input type='email' id='at-f-email' placeholder='email@gmail.com' " +
+      "style='width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #94a3b8;border-radius:7px;background:#ffffff;color:#0f172a;' />" +
+      "</div>" +
+      "<div>" +
+      "<label style='display:block;font-weight:700;margin-bottom:3px;color:#0f172a;'>Parol</label>" +
+      "<input type='password' id='at-f-pass' placeholder='Kamida 4 belgi' " +
+      "style='width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #94a3b8;border-radius:7px;background:#ffffff;color:#0f172a;' />" +
+      "</div>" +
+      "<div id='at-f-err' style='min-height:16px;font-size:11px;font-weight:700;color:#dc2626;'></div>" +
+      "<button type='button' id='at-f-go' style='width:100%;padding:10px;border:none;border-radius:8px;" +
+      "background:#0284c7;color:#ffffff;font-weight:800;font-size:13px;cursor:pointer;'>" +
+      (mode === "register" ? "Registratsiya qilish" : "Kirish") +
+      "</button>" +
+      "</div>" +
+      "</div>";
+
+    document.body.appendChild(wrap);
+
+    var regTab = document.getElementById("at-m-reg-tab");
+    var logTab = document.getElementById("at-m-log-tab");
+    var emailRow = document.getElementById("at-f-email-row");
+    var goBtn = document.getElementById("at-f-go");
+    var errBox = document.getElementById("at-f-err");
+    var lInp = document.getElementById("at-f-login");
+    var eInp = document.getElementById("at-f-email");
+    var pInp = document.getElementById("at-f-pass");
+
+    function setTab(newMode) {
+      mode = newMode;
+      errBox.textContent = "";
+      if (mode === "register") {
+        regTab.style.background = "#ffffff";
+        regTab.style.color = "#0284c7";
+        regTab.style.borderBottom = "2px solid #0284c7";
+        logTab.style.background = "#f8fafc";
+        logTab.style.color = "#475569";
+        logTab.style.borderBottom = "none";
+        emailRow.style.display = "block";
+        goBtn.textContent = "Registratsiya qilish";
+      } else {
+        logTab.style.background = "#ffffff";
+        logTab.style.color = "#0284c7";
+        logTab.style.borderBottom = "2px solid #0284c7";
+        regTab.style.background = "#f8fafc";
+        regTab.style.color = "#475569";
+        regTab.style.borderBottom = "none";
+        emailRow.style.display = "none";
+        goBtn.textContent = "Kirish";
+      }
+    }
+
+    regTab.onclick = function () { setTab("register"); };
+    logTab.onclick = function () { setTab("login"); };
+
+    goBtn.onclick = function () {
+      var loginVal = (lInp.value || "").trim();
+      var emailVal = (eInp.value || "").trim().toLowerCase();
+      var passVal = (pInp.value || "").trim();
+
+      if (!loginVal) {
+        errBox.textContent = "Loginni kiriting.";
+        return;
+      }
+      if (!passVal || passVal.length < 4) {
+        errBox.textContent = "Parol kamida 4 ta belgidan iborat bo'lsin.";
+        return;
+      }
+
+      var users = readUsers();
+
+      if (mode === "register") {
+        if (!validEmail(emailVal)) {
+          errBox.textContent = "Email manzilni to'g'ri kiriting (masalan: user@gmail.com).";
+          return;
+        }
+        for (var i = 0; i < users.length; i++) {
+          if ((users[i].login || "").toLowerCase() === loginVal.toLowerCase()) {
+            errBox.textContent = "Bu login allaqachon mavjud.";
+            return;
+          }
+          if ((users[i].email || "").toLowerCase() === emailVal) {
+            errBox.textContent = "Bu email allaqachon ro'yxatdan o'tgan.";
+            return;
+          }
+        }
+        var created = {
+          login: loginVal,
+          email: emailVal,
+          passHash: hashPass(passVal),
+          createdAt: Date.now()
+        };
+        users.push(created);
+        writeUsers(users);
+        var s1 = { login: created.login, email: created.email, time: Date.now() };
+        writeSession(s1);
+        wrap.remove();
+        showUserBar(s1);
+        return;
+      }
+
+      var found = null;
+      for (var j = 0; j < users.length; j++) {
+        var u = users[j];
+        var sameUser =
+          (u.login || "").toLowerCase() === loginVal.toLowerCase() ||
+          (u.email || "").toLowerCase() === loginVal.toLowerCase();
+        if (sameUser && u.passHash === hashPass(passVal)) {
+          found = u;
+          break;
+        }
+      }
+
+      if (!found) {
+        errBox.textContent = "Login/Email yoki parol xato.";
+        return;
+      }
+
+      var s2 = { login: found.login, email: found.email, time: Date.now() };
+      writeSession(s2);
+      wrap.remove();
+      showUserBar(s2);
+    };
+
+    lInp.focus();
+  }
+
+  function startRegSystem() {
+    var sess = readSession();
+    if (sess && sess.login) {
+      showUserBar(sess);
+    } else {
+      openRegModal("register");
+    }
+  }
+
+  window.asiatechOpenReg = openRegModal;
+
+  if (document.body) {
+    startRegSystem();
+  } else {
+    document.addEventListener("DOMContentLoaded", startRegSystem);
+  }
+})();
 
   </script>
 </body>
