@@ -9937,6 +9937,215 @@
 
   setInterval(renderFaceIdPanel, 600);
 })();
+    (function () {
+  if (window.__asiatechSaveOrdersHistoryReady) return;
+  window.__asiatechSaveOrdersHistoryReady = true;
+
+  var ORDERS_KEY = "asiatech_ms_uz_orders_v1";
+  var ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+
+  function parseTimestamp(val) {
+    if (!val) return Date.now();
+    if (typeof val === "number") return val;
+    var str = String(val).trim();
+    var m = str.match(/^(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{2}):(\d{2}))?/);
+    if (m) {
+      var iso = m[3] + "-" + m[2] + "-" + m[1] + "T" + (m[4] || "00") + ":" + (m[5] || "00") + ":00";
+      var dt = new Date(iso).getTime();
+      if (!isNaN(dt)) return dt;
+    }
+    var p = new Date(str).getTime();
+    return isNaN(p) ? Date.now() : p;
+  }
+
+  function readStoredOrders() {
+    try {
+      var raw = localStorage.getItem(ORDERS_KEY);
+      var arr = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(arr)) return [];
+      var cutoff = Date.now() - ONE_YEAR_MS;
+      return arr.filter(function (item) {
+        if (!item || typeof item !== "object") return false;
+        var ts = parseTimestamp(item.createdAt || item.date);
+        return ts >= cutoff;
+      });
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function writeStoredOrders(list) {
+    try {
+      var cutoff = Date.now() - ONE_YEAR_MS;
+      var cleaned = list.filter(function (item) {
+        if (!item || typeof item !== "object") return false;
+        return parseTimestamp(item.createdAt || item.date) >= cutoff;
+      });
+      localStorage.setItem(ORDERS_KEY, JSON.stringify(cleaned));
+      return cleaned;
+    } catch (e) {
+      return list;
+    }
+  }
+
+  function makeOrderKey(o) {
+    return [
+      String(o.number || "").trim(),
+      String(o.date || "").trim(),
+      String(o.client || "").trim(),
+      String(o.total || "").trim()
+    ].join("|");
+  }
+
+  function saveOrdersToHistory(newOrders) {
+    var existing = readStoredOrders();
+    var map = {};
+    var merged = [];
+
+    for (var i = 0; i < existing.length; i++) {
+      var ex = existing[i];
+      var k1 = makeOrderKey(ex);
+      if (!map[k1]) {
+        map[k1] = true;
+        merged.push(ex);
+      }
+    }
+
+    var incoming = Array.isArray(newOrders) ? newOrders : [newOrders];
+    for (var j = 0; j < incoming.length; j++) {
+      var item = incoming[j];
+      if (!item || typeof item !== "object") continue;
+      if (!item.createdAt) {
+        item.createdAt = new Date(parseTimestamp(item.date)).toISOString();
+      }
+      var k2 = makeOrderKey(item);
+      if (k2 !== "|||" && !map[k2]) {
+        map[k2] = true;
+        merged.unshift(item);
+      }
+    }
+
+    return writeStoredOrders(merged);
+  }
+
+  function captureOrdersFromTable() {
+    var tables = document.querySelectorAll("table");
+    var collected = [];
+
+    for (var t = 0; t < tables.length; t++) {
+      var headers = [];
+      var ths = tables[t].querySelectorAll("thead th");
+      for (var h = 0; h < ths.length; h++) {
+        headers.push((ths[h].textContent || "").trim().toLowerCase());
+      }
+
+      var hasOrderCols =
+        headers.indexOf("raqam") !== -1 ||
+        headers.indexOf("mijoz") !== -1 ||
+        headers.indexOf("summa") !== -1;
+
+      if (!hasOrderCols) continue;
+
+      var trs = tables[t].querySelectorAll("tbody tr");
+      for (var r = 0; r < trs.length; r++) {
+        var tds = trs[r].querySelectorAll("td");
+        if (tds.length < 4) continue;
+
+        var numTxt = (tds[1] ? tds[1].textContent : "").trim();
+        var dateTxt = (tds[2] ? tds[2].textContent : "").trim();
+        var clientTxt = (tds[3] ? tds[3].textContent : "").trim();
+        var orgTxt = (tds[4] ? tds[4].textContent : "").trim();
+        var sumTxt = (tds[5] ? tds[5].textContent : "").trim();
+        var paidTxt = (tds[6] ? tds[6].textContent : "").trim();
+        var statusTxt = (tds[7] ? tds[7].textContent : "").trim();
+
+        if (!numTxt && !clientTxt) continue;
+
+        collected.push({
+          number: numTxt,
+          date: dateTxt,
+          client: clientTxt,
+          organization: orgTxt,
+          total: sumTxt,
+          paid: paidTxt,
+          status: statusTxt || "Yangi",
+          createdAt: new Date(parseTimestamp(dateTxt)).toISOString()
+        });
+      }
+    }
+
+    if (collected.length > 0) {
+      saveOrdersToHistory(collected);
+    }
+  }
+
+  function captureModalOrderIfPresent() {
+    var inputs = document.querySelectorAll("input, select, textarea");
+    var clientVal = "";
+    var totalVal = "";
+    var numVal = "";
+
+    for (var i = 0; i < inputs.length; i++) {
+      var el = inputs[i];
+      var ph = (el.getAttribute("placeholder") || "").toLowerCase();
+      var val = (el.value || "").trim();
+      if (!val) continue;
+      if (ph.indexOf("mijoz") !== -1 || ph.indexOf("kontragent") !== -1) {
+        clientVal = val;
+      } else if (/^\d{2,6}$/.test(val) && !numVal) {
+        numVal = val;
+      }
+    }
+
+    var bodyText = document.body ? (document.body.textContent || "") : "";
+    var mSum = bodyText.match(/Umumiy summa:\s*([0-9\s.,]+)/i);
+    if (mSum && mSum[1]) {
+      totalVal = mSum[1].trim();
+    }
+
+    if (clientVal || totalVal) {
+      var now = new Date();
+      var dd = String(now.getDate()).padStart(2, "0");
+      var mm = String(now.getMonth() + 1).padStart(2, "0");
+      var yyyy = now.getFullYear();
+      var hh = String(now.getHours()).padStart(2, "0");
+      var min = String(now.getMinutes()).padStart(2, "0");
+
+      saveOrdersToHistory({
+        number: numVal || String(Date.now()).slice(-4),
+        date: dd + "." + mm + "." + yyyy + " " + hh + ":" + min,
+        client: clientVal || "Xaridor",
+        organization: "Uzun tumani ASIA TECH",
+        total: totalVal || "0,00",
+        paid: "0,00",
+        status: "Yangi",
+        createdAt: now.toISOString()
+      });
+    }
+  }
+
+  document.addEventListener("click", function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest("button, a") : null;
+    if (!btn) return;
+    var label = (btn.textContent || "").trim().toLowerCase();
+    if (label === "saqlash" || label.indexOf("saqlash") !== -1) {
+      setTimeout(function () {
+        captureModalOrderIfPresent();
+        captureOrdersFromTable();
+      }, 250);
+    }
+  });
+
+  window.asiatechSaveOrderOneYear = function (order) {
+    return saveOrdersToHistory(order);
+  };
+  window.asiatechGetSavedOrdersOneYear = function () {
+    return readStoredOrders();
+  };
+
+  captureOrdersFromTable();
+  setInterval(captureOrdersFromTable, 3000);
+})();
   </script>
 </body>
 </html>
