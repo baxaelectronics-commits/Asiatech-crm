@@ -12176,6 +12176,98 @@
   }
   setInterval(applyFinalAsiantechLogo, 1500);
 })();
+    (function () {
+  var LOGO_TEXT = "ASIATECH";
+  var SUB_TEXT = "Electronics • Savdo va Ombor";
+
+  function makeSvg(size) {
+    var s = size || 26;
+    return (
+      "<svg width='" + s + "' height='" + s + "' viewBox='0 0 32 32' fill='none' xmlns='http://www.w3.org/2000/svg' style='display:inline-block;vertical-align:middle;flex-shrink:0;'>" +
+      "<rect x='1' y='1' width='30' height='30' rx='8' fill='#0284c7' stroke='#7dd3fc' stroke-width='1.5'/>" +
+      "<path d='M16 7L24 23H20.3L16 14L11.7 23H8L16 7Z' fill='#ffffff'/>" +
+      "<circle cx='16' cy='20.5' r='2.4' fill='#facc15'/>" +
+      "</svg>"
+    );
+  }
+
+  function forceUpdateLogos() {
+    var all = document.querySelectorAll("div, span, a, button, h1, h2, h3, h4, strong, b");
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (el.querySelector("table, input, select, textarea, canvas")) continue;
+
+      /* Ichida boshqa ASIATECH logo tugun bo'lsa, faqat eng ichki mos elementni o'zgartiramiz */
+      var hasNestedMatch = false;
+      var kids = el.querySelectorAll("div, span, a, button, strong, b");
+      for (var k = 0; k < kids.length; k++) {
+        var kTxt = (kids[k].textContent || "").replace(/PRO/gi, "").trim().toLowerCase();
+        if (kTxt === "asiatech") {
+          hasNestedMatch = true;
+          break;
+        }
+      }
+      if (hasNestedMatch) continue;
+
+      var raw = (el.textContent || "").replace(/PRO/gi, "").trim();
+      if (!raw || raw.length > 22) continue;
+
+      if (raw.toLowerCase() === "asiatech") {
+        var rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+        var h = rect ? rect.height : 24;
+        var w = rect ? rect.width : 100;
+        if (w < 12 || h < 10 || h > 90) continue;
+
+        /* Agar allaqachon bizning SVG qo'yilgan bo'lsa, qayta o'rab yubormaymiz */
+        if (el.getAttribute("data-at-logo-applied") === "asiatech-v3") continue;
+        el.setAttribute("data-at-logo-applied", "asiatech-v3");
+
+        if (h >= 24) {
+          el.style.cssText =
+            "display:inline-flex !important;align-items:center !important;gap:8px !important;" +
+            "padding:5px 12px 5px 7px !important;border-radius:10px !important;" +
+            "background:linear-gradient(135deg,#0f172a 0%,#0369a1 100%) !important;" +
+            "color:#ffffff !important;border:1px solid #38bdf8 !important;" +
+            "box-shadow:0 3px 10px rgba(2,132,199,0.28) !important;" +
+            "font-weight:800 !important;font-size:15px !important;letter-spacing:0.8px !important;" +
+            "line-height:1.1 !important;width:auto !important;height:auto !important;max-width:none !important;";
+          el.innerHTML = makeSvg(24) + "<span style='color:#ffffff;font-weight:800;'>" + LOGO_TEXT + "</span>";
+        } else {
+          el.style.cssText =
+            "display:inline-flex !important;align-items:center !important;gap:5px !important;" +
+            "padding:2px 8px 2px 5px !important;border-radius:7px !important;" +
+            "background:#0f172a !important;color:#ffffff !important;" +
+            "border:1px solid #38bdf8 !important;font-weight:700 !important;" +
+            "font-size:11px !important;line-height:1.1 !important;width:auto !important;height:auto !important;";
+          el.innerHTML = makeSvg(14) + "<span style='color:#ffffff;font-weight:700;'>" + LOGO_TEXT + "</span>";
+        }
+      }
+    }
+
+    var subs = document.querySelectorAll("div, span, p");
+    for (var j = 0; j < subs.length; j++) {
+      var s = subs[j];
+      if (s.getAttribute("data-at-sub-applied") === "v3") continue;
+      if (s.children.length > 0) continue;
+      var st = (s.textContent || "").trim();
+      if (st.indexOf("Electronics") !== -1 && st.indexOf("Ombor") !== -1 && st.length < 80) {
+        s.setAttribute("data-at-sub-applied", "v3");
+        s.style.color = "#e0f2fe";
+        s.style.fontWeight = "600";
+        s.textContent = SUB_TEXT;
+      }
+    }
+  }
+
+  window.asiatechForceLogo = forceUpdateLogos;
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", forceUpdateLogos);
+  } else {
+    forceUpdateLogos();
+  }
+  setInterval(forceUpdateLogos, 1500);
+})();
   </script>
 </body>
 </html>
