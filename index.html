@@ -10532,6 +10532,220 @@
     renderSpecsInProductsTable();
   }, 600);
 })();
+    (function () {
+  if (window.__asiatechProductPhotoReady) return;
+  window.__asiatechProductPhotoReady = true;
+
+  var EDIT_STORAGE_KEY = "asiatech_ms_uz_products_edits_v1";
+  var PHOTO_WRAP_ID = "at-p-photo-wrap";
+  var PHOTO_FILE_ID = "at-p-photo-file";
+  var PHOTO_URL_ID = "at-p-photo-url";
+  var PHOTO_PREV_ID = "at-p-photo-preview";
+  var pendingPhotoData = "";
+
+  function loadEditsMap() {
+    try {
+      var raw = localStorage.getItem(EDIT_STORAGE_KEY);
+      var obj = raw ? JSON.parse(raw) : {};
+      return obj && typeof obj === "object" ? obj : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveEditsMap(map) {
+    try {
+      localStorage.setItem(EDIT_STORAGE_KEY, JSON.stringify(map));
+    } catch (e) {}
+  }
+
+  function findEditModalBox() {
+    var headings = document.querySelectorAll("div, span, h1, h2, h3, h4, b, strong");
+    for (var i = 0; i < headings.length; i++) {
+      var el = headings[i];
+      if ((el.textContent || "").trim() === "Mahsulotni tahrirlash" && el.offsetHeight > 0 && el.offsetHeight < 80) {
+        var box = el.parentElement;
+        for (var d = 0; d < 4 && box; d++) {
+          if (box.querySelector("input")) return box;
+          box = box.parentElement;
+        }
+      }
+    }
+    return null;
+  }
+
+  function getActiveProductKey(modalBox) {
+    var codeInput = document.getElementById("at-p-code");
+    var nameInput = document.getElementById("at-p-name");
+    if (codeInput && (codeInput.value || "").trim()) return (codeInput.value || "").trim();
+    if (nameInput && (nameInput.value || "").trim()) return (nameInput.value || "").trim();
+
+    if (!modalBox) return "";
+    var inputs = modalBox.querySelectorAll("input[type='text'], input:not([type])");
+    if (inputs.length >= 2 && (inputs[1].value || "").trim()) return (inputs[1].value || "").trim();
+    if (inputs.length >= 1 && (inputs[0].value || "").trim()) return (inputs[0].value || "").trim();
+    return "";
+  }
+
+  function injectPhotoFieldIntoModal() {
+    var modalBox = findEditModalBox();
+    if (!modalBox) return;
+
+    if (!document.getElementById(PHOTO_WRAP_ID)) {
+      var wrap = document.createElement("div");
+      wrap.id = PHOTO_WRAP_ID;
+      wrap.style.cssText = "margin-top:10px;text-align:left;font-family:'Segoe UI',Arial,sans-serif;";
+
+      var lbl = document.createElement("label");
+      lbl.textContent = "Mahsulot rasmi";
+      lbl.style.cssText = "display:block;font-size:12px;font-weight:700;color:#1e293b;margin-bottom:4px;";
+
+      var row = document.createElement("div");
+      row.style.cssText = "display:flex;align-items:center;gap:8px;flex-wrap:wrap;";
+
+      var fileInp = document.createElement("input");
+      fileInp.type = "file";
+      fileInp.id = PHOTO_FILE_ID;
+      fileInp.accept = "image/*";
+      fileInp.style.cssText = "font-size:11px;max-width:190px;";
+
+      var urlInp = document.createElement("input");
+      urlInp.type = "text";
+      urlInp.id = PHOTO_URL_ID;
+      urlInp.placeholder = "Yoki rasm havolasi (https://...)";
+      urlInp.style.cssText =
+        "flex:1;min-width:150px;box-sizing:border-box;padding:6px 8px;border:1px solid #94a3b8;" +
+        "border-radius:6px;font-size:12px;background:#ffffff;color:#0f172a;";
+
+      var prevImg = document.createElement("img");
+      prevImg.id = PHOTO_PREV_ID;
+      prevImg.alt = "Mahsulot rasmi";
+      prevImg.style.cssText =
+        "width:44px;height:44px;border-radius:6px;object-fit:cover;border:1px solid #cbd5e1;display:none;";
+
+      row.appendChild(fileInp);
+      row.appendChild(urlInp);
+      row.appendChild(prevImg);
+      wrap.appendChild(lbl);
+      wrap.appendChild(row);
+
+      var specsWrap = document.getElementById("at-p-specs-wrap");
+      if (specsWrap && specsWrap.parentElement) {
+        specsWrap.parentElement.appendChild(wrap);
+      } else {
+        modalBox.appendChild(wrap);
+      }
+
+      var keyNow = getActiveProductKey(modalBox);
+      var mapNow = loadEditsMap();
+      if (keyNow && mapNow[keyNow] && mapNow[keyNow].photo) {
+        pendingPhotoData = mapNow[keyNow].photo;
+        prevImg.src = pendingPhotoData;
+        prevImg.style.display = "block";
+        if (pendingPhotoData.indexOf("http") === 0) {
+          urlInp.value = pendingPhotoData;
+        }
+      } else {
+        pendingPhotoData = "";
+        prevImg.style.display = "none";
+      }
+
+      fileInp.onchange = function () {
+        var f = fileInp.files && fileInp.files[0];
+        if (!f) return;
+        var reader = new FileReader();
+        reader.onload = function (ev) {
+          pendingPhotoData = ev.target.result || "";
+          if (pendingPhotoData) {
+            prevImg.src = pendingPhotoData;
+            prevImg.style.display = "block";
+          }
+        };
+        reader.readAsDataURL(f);
+      };
+
+      urlInp.oninput = function () {
+        var u = (urlInp.value || "").trim();
+        pendingPhotoData = u;
+        if (u) {
+          prevImg.src = u;
+          prevImg.style.display = "block";
+        } else {
+          prevImg.style.display = "none";
+        }
+      };
+    }
+  }
+
+  function renderPhotosInProductsTable() {
+    var tables = document.querySelectorAll("table");
+    var map = loadEditsMap();
+
+    for (var t = 0; t < tables.length; t++) {
+      var ths = tables[t].querySelectorAll("thead th");
+      var hText = "";
+      for (var h = 0; h < ths.length; h++) {
+        hText += " " + (ths[h].textContent || "").trim().toLowerCase();
+      }
+      if (hText.indexOf("nomi") === -1) continue;
+
+      var trs = tables[t].querySelectorAll("tbody tr");
+      for (var r = 0; r < trs.length; r++) {
+        var tds = trs[r].querySelectorAll("td");
+        if (tds.length < 3) continue;
+        var nameCell = tds[1];
+        var codeCell = tds[2];
+        var key = (codeCell ? codeCell.textContent : "").trim() || (nameCell ? nameCell.textContent : "").trim();
+        var thumb = nameCell ? nameCell.querySelector("img.at-row-prod-thumb") : null;
+
+        if (key && map[key] && map[key].photo) {
+          if (!thumb) {
+            thumb = document.createElement("img");
+            thumb.className = "at-row-prod-thumb";
+            thumb.alt = "Rasm";
+            thumb.style.cssText =
+              "width:28px;height:28px;border-radius:5px;object-fit:cover;margin-right:8px;" +
+              "vertical-align:middle;border:1px solid #cbd5e1;background:#ffffff;";
+            nameCell.insertBefore(thumb, nameCell.firstChild);
+          }
+          if (thumb.getAttribute("src") !== map[key].photo) {
+            thumb.setAttribute("src", map[key].photo);
+          }
+        } else if (thumb) {
+          thumb.remove();
+        }
+      }
+    }
+  }
+
+  document.addEventListener("click", function (e) {
+    var target = e.target && e.target.closest ? e.target.closest("button, a") : null;
+    if (!target) return;
+    var label = (target.textContent || "").trim().toLowerCase();
+
+    if (label.indexOf("saqlash") !== -1) {
+      var modalBox = findEditModalBox();
+      var key = getActiveProductKey(modalBox);
+      var urlInp = document.getElementById(PHOTO_URL_ID);
+      var finalPhoto = (urlInp && (urlInp.value || "").trim()) || pendingPhotoData || "";
+
+      if (key) {
+        var map = loadEditsMap();
+        var prev = map[key] && typeof map[key] === "object" ? map[key] : {};
+        prev.photo = finalPhoto;
+        map[key] = prev;
+        saveEditsMap(map);
+        pendingPhotoData = "";
+        setTimeout(renderPhotosInProductsTable, 120);
+      }
+    }
+  });
+
+  setInterval(function () {
+    injectPhotoFieldIntoModal();
+    renderPhotosInProductsTable();
+  }, 600);
+})();
   </script>
 </body>
 </html>
