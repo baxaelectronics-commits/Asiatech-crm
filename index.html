@@ -11036,6 +11036,386 @@
 
   window.asiatechOpenPos = openPosModal;
 })();
+    (function () {
+  if (window.__asiatechOneYearOrdersReady) return;
+  window.__asiatechOneYearOrdersReady = true;
+
+  var ORDERS_KEY = "asiatech_ms_uz_orders_v1";
+  var ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+  var REOPEN_MODAL_ID = "asiatech-order-reopen-modal";
+  var currentEditingOrder = null;
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function parseAmount(str) {
+    var s = String(str || "0")
+      .replace(/\s+/g, "")
+      .replace(/so'm/gi, "")
+      .replace(/,/g, ".");
+    var n = parseFloat(s);
+    return isNaN(n) ? 0 : n;
+  }
+
+  function formatAmount(num) {
+    var val = Math.round((Number(num) || 0) * 100) / 100;
+    var parts = val.toFixed(2).split(".");
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+    return parts[0] + "," + parts[1];
+  }
+
+  function getNowString() {
+    var d = new Date();
+    var dd = String(d.getDate()).padStart(2, "0");
+    var mm = String(d.getMonth() + 1).padStart(2, "0");
+    var yyyy = d.getFullYear();
+    var hh = String(d.getHours()).padStart(2, "0");
+    var min = String(d.getMinutes()).padStart(2, "0");
+    return dd + "." + mm + "." + yyyy + " " + hh + ":" + min;
+  }
+
+  function loadAndPruneOrders() {
+    var cutoff = Date.now() - ONE_YEAR_MS;
+    var list = [];
+    try {
+      var raw = localStorage.getItem(ORDERS_KEY);
+      var parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) {
+        for (var i = 0; i < parsed.length; i++) {
+          var item = parsed[i];
+          if (!item || !item.number) continue;
+          var ts = Number(item.savedAt) || (item.createdAt ? Date.parse(item.createdAt) : Date.now());
+          if (isNaN(ts)) ts = Date.now();
+          if (ts >= cutoff) {
+            item.savedAt = ts;
+            list.push(item);
+          }
+        }
+      }
+      localStorage.setItem(ORDERS_KEY, JSON.stringify(list));
+    } catch (e) {}
+    return list;
+  }
+
+  function saveOrdersList(list) {
+    try {
+      localStorage.setItem(ORDERS_KEY, JSON.stringify(list));
+    } catch (e) {}
+  }
+
+  function findOrdersTable() {
+    var tables = document.querySelectorAll("table");
+    for (var i = 0; i < tables.length; i++) {
+      var ths = tables[i].querySelectorAll("thead th");
+      var hStr = "";
+      for (var j = 0; j < ths.length; j++) {
+        hStr += " " + (ths[j].textContent || "").trim().toLowerCase();
+      }
+      if (hStr.indexOf("raqam") !== -1 && (hStr.indexOf("mijoz") !== -1 || hStr.indexOf("summa") !== -1)) {
+        return tables[i];
+      }
+    }
+    return null;
+  }
+
+  function captureDomOrdersIntoStorage() {
+    var table = findOrdersTable();
+    if (!table) return;
+    var trs = table.querySelectorAll("tbody tr");
+    var map = {};
+    var existing = loadAndPruneOrders();
+    for (var k = 0; k < existing.length; k++) {
+      map[String(existing[k].number)] = existing[k];
+    }
+
+    for (var r = 0; r < trs.length; r++) {
+      var tds = trs[r].querySelectorAll("td");
+      if (tds.length < 7) continue;
+      var num = (tds[1].textContent || "").trim();
+      if (!num || !/^\d+$/.test(num)) continue;
+
+      var prev = map[num] || {};
+      map[num] = {
+        number: num,
+        date: (tds[2].textContent || "").trim() || prev.date || getNowString(),
+        client: (tds[3].textContent || "").trim() || prev.client || "Xaridor",
+        organization: (tds[4].textContent || "").trim() || prev.organization || "Uzun tumani ASIA TECH",
+        total: (tds[5].textContent || "").trim() || prev.total || "0,00",
+        paid: (tds[6].textContent || "").trim() || prev.paid || "0,00",
+        status: tds[7] ? (tds[7].textContent || "").trim() : (prev.status || "Yangi"),
+        phone: prev.phone || "",
+        address: prev.address || "",
+        note: prev.note || "",
+        itemsText: prev.itemsText || "",
+        savedAt: prev.savedAt || Date.now()
+      };
+    }
+
+    var merged = [];
+    for (var key in map) {
+      if (map.hasOwnProperty(key)) merged.push(map[key]);
+    }
+    merged.sort(function (a, b) {
+      return (Number(b.number) || 0) - (Number(a.number) || 0);
+    });
+    saveOrdersList(merged);
+  }
+
+  function renderOneYearOrdersToTable() {
+    var table = findOrdersTable();
+    if (!table) return;
+    var tbody = table.querySelector("tbody");
+    if (!tbody) return;
+
+    var orders = loadAndPruneOrders();
+    if (!orders.length) return;
+
+    var html = "";
+    var totalSum = 0;
+    var paidSum = 0;
+
+    for (var i = 0; i < orders.length; i++) {
+      var o = orders[i];
+      totalSum += parseAmount(o.total);
+      paidSum += parseAmount(o.paid);
+
+      var st = o.status || "Yangi";
+      var badgeBg = st.toLowerCase().indexOf("to'langan") !== -1 ? "#dcfce7" : "#fef3c7";
+      var badgeColor = st.toLowerCase().indexOf("to'langan") !== -1 ? "#15803d" : "#b45309";
+
+      html +=
+        "<tr class='at-1y-order-row' data-ord-num='" + esc(o.number) + "' style='cursor:pointer;'>" +
+        "<td style='padding:8px;border-bottom:1px solid #e2e8f0;'><input type='checkbox' class='at-ord-chk' /></td>" +
+        "<td style='padding:8px;border-bottom:1px solid #e2e8f0;color:#0284c7;font-weight:700;'>" + esc(o.number) + "</td>" +
+        "<td style='padding:8px;border-bottom:1px solid #e2e8f0;color:#334155;font-size:12px;'>" + esc(o.date) + "</td>" +
+        "<td style='padding:8px;border-bottom:1px solid #e2e8f0;color:#0f172a;font-weight:600;font-size:12px;'>" +
+        esc(o.client) +
+        (o.itemsText ? "<div style='font-size:10px;color:#64748b;font-weight:400;margin-top:2px;'>" + esc(o.itemsText) + "</div>" : "") +
+        "</td>" +
+        "<td style='padding:8px;border-bottom:1px solid #e2e8f0;color:#334155;font-size:12px;'>" + esc(o.organization) + "</td>" +
+        "<td style='padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:700;color:#0f172a;font-size:12px;'>" + esc(o.total) + "</td>" +
+        "<td style='padding:8px;border-bottom:1px solid #e2e8f0;text-align:right;color:#334155;font-size:12px;'>" + esc(o.paid) + "</td>" +
+        "<td style='padding:8px;border-bottom:1px solid #e2e8f0;'>" +
+        "<span style='display:inline-block;padding:2px 8px;border-radius:5px;background:" + badgeBg + ";color:" + badgeColor + ";font-size:11px;font-weight:700;'>" +
+        esc(st) +
+        "</span></td>" +
+        "</tr>";
+    }
+
+    tbody.innerHTML = html;
+
+    var rows = tbody.querySelectorAll("tr.at-1y-order-row");
+    for (var r = 0; r < rows.length; r++) {
+      rows[r].addEventListener("click", function (ev) {
+        if (ev.target && (ev.target.tagName === "INPUT" || ev.target.type === "checkbox")) return;
+        var num = this.getAttribute("data-ord-num");
+        openOrderReopenModal(num);
+      });
+    }
+
+    var jamiEl = table.parentElement ? table.parentElement.querySelectorAll("div, span") : [];
+    for (var j = 0; j < jamiEl.length; j++) {
+      var jt = (jamiEl[j].textContent || "").trim();
+      if (jt.indexOf("Jami:") === 0 && jamiEl[j].children.length === 0) {
+        jamiEl[j].textContent = "Jami: " + orders.length + " (365 kunlik bazada)";
+      }
+      if (jt.indexOf("Сумма:") !== -1 && jamiEl[j].children.length === 0) {
+        jamiEl[j].textContent = "Сумма: " + formatAmount(totalSum) + " | Оплачено: " + formatAmount(paidSum);
+      }
+    }
+  }
+
+  function openOrderReopenModal(orderNum) {
+    var orders = loadAndPruneOrders();
+    var target = null;
+    for (var i = 0; i < orders.length; i++) {
+      if (String(orders[i].number) === String(orderNum)) {
+        target = orders[i];
+        break;
+      }
+    }
+    if (!target) return;
+    currentEditingOrder = target;
+
+    var existing = document.getElementById(REOPEN_MODAL_ID);
+    if (existing) existing.remove();
+
+    var modal = document.createElement("div");
+    modal.id = REOPEN_MODAL_ID;
+    modal.style.cssText =
+      "position:fixed;inset:0;background:rgba(15,23,42,0.62);display:flex;align-items:center;" +
+      "justify-content:center;z-index:100000;padding:14px;font-family:\"Segoe UI\",Arial,sans-serif;";
+
+    modal.innerHTML =
+      "<div style='width:100%;max-width:520px;background:#ffffff;border-radius:10px;" +
+      "overflow:hidden;border:1px solid #cbd5e1;box-shadow:0 14px 36px rgba(15,23,42,0.3);'>" +
+      "<div style='padding:12px 16px;background:#0f172a;color:#ffffff;display:flex;justify-content:space-between;align-items:center;'>" +
+      "<span style='font-weight:700;font-size:14px;'>Buyurtmani qayta ochish — N " + esc(target.number) + "</span>" +
+      "<button type='button' id='at-ord-close' style='background:none;border:none;color:#cbd5e1;font-size:20px;cursor:pointer;line-height:1;'>&times;</button>" +
+      "</div>" +
+      "<div style='padding:14px 16px;display:flex;flex-direction:column;gap:9px;font-size:12px;'>" +
+      "<div style='display:grid;grid-template-columns:1fr 1fr;gap:8px;'>" +
+      "<div><label style='display:block;font-weight:700;color:#334155;margin-bottom:2px;'>Mijoz</label>" +
+      "<input type='text' id='at-o-client' value=\"" + esc(target.client) + "\" style='width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;' /></div>" +
+      "<div><label style='display:block;font-weight:700;color:#334155;margin-bottom:2px;'>Telefon</label>" +
+      "<input type='text' id='at-o-phone' value=\"" + esc(target.phone) + "\" placeholder='+998...' style='width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;' /></div>" +
+      "</div>" +
+      "<div style='display:grid;grid-template-columns:1fr 1fr;gap:8px;'>" +
+      "<div><label style='display:block;font-weight:700;color:#334155;margin-bottom:2px;'>Summa</label>" +
+      "<input type='text' id='at-o-total' value=\"" + esc(target.total) + "\" style='width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;' /></div>" +
+      "<div><label style='display:block;font-weight:700;color:#334155;margin-bottom:2px;'>To'langan</label>" +
+      "<input type='text' id='at-o-paid' value=\"" + esc(target.paid) + "\" style='width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;' /></div>" +
+      "</div>" +
+      "<div style='display:grid;grid-template-columns:1fr 1fr;gap:8px;'>" +
+      "<div><label style='display:block;font-weight:700;color:#334155;margin-bottom:2px;'>Holat</label>" +
+      "<select id='at-o-status' style='width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;'>" +
+      "<option value='Yangi'" + (target.status === "Yangi" ? " selected" : "") + ">Yangi</option>" +
+      "<option value='Qisman'" + (target.status === "Qisman" ? " selected" : "") + ">Qisman</option>" +
+      "<option value=\"To'langan\"" + (target.status === "To'langan" ? " selected" : "") + ">To'langan</option>" +
+      "<option value='Yakunlangan'" + (target.status === "Yakunlangan" ? " selected" : "") + ">Yakunlangan</option>" +
+      "</select></div>" +
+      "<div><label style='display:block;font-weight:700;color:#334155;margin-bottom:2px;'>Manzil / Izoh</label>" +
+      "<input type='text' id='at-o-note' value=\"" + esc(target.note || target.address || "") + "\" style='width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;' /></div>" +
+      "</div>" +
+      "<div><label style='display:block;font-weight:700;color:#334155;margin-bottom:2px;'>Buyurtma tovarlari / pozitsiyalar</label>" +
+      "<textarea id='at-o-items' rows='2' placeholder='Masalan: 7LED 3V 32ARTEL x 10 dona...' style='width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;resize:vertical;'>" + esc(target.itemsText) + "</textarea></div>" +
+      "</div>" +
+      "<div style='padding:10px 16px;background:#f8fafc;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;gap:8px;'>" +
+      "<button type='button' id='at-o-delete' style='padding:7px 11px;border:1px solid #ef4444;background:#fee2e2;color:#b91c1c;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;'>O'chirish</button>" +
+      "<div style='display:flex;gap:8px;'>" +
+      "<button type='button' id='at-o-cancel' style='padding:7px 12px;border:1px solid #cbd5e1;background:#ffffff;color:#334155;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;'>Yopish</button>" +
+      "<button type='button' id='at-o-save' style='padding:7px 14px;border:none;background:#0284c7;color:#ffffff;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;'>Saqlash</button>" +
+      "</div></div>" +
+      "</div>";
+
+    document.body.appendChild(modal);
+
+    function closeReopen() {
+      if (modal && modal.parentNode) modal.parentNode.removeChild(modal);
+      currentEditingOrder = null;
+    }
+
+    document.getElementById("at-ord-close").onclick = closeReopen;
+    document.getElementById("at-o-cancel").onclick = closeReopen;
+    modal.addEventListener("click", function (ev) {
+      if (ev.target === modal) closeReopen();
+    });
+
+    document.getElementById("at-o-save").onclick = function () {
+      if (!currentEditingOrder) return;
+      var arr = loadAndPruneOrders();
+      for (var i = 0; i < arr.length; i++) {
+        if (String(arr[i].number) === String(currentEditingOrder.number)) {
+          arr[i].client = (document.getElementById("at-o-client").value || "").trim() || arr[i].client;
+          arr[i].phone = (document.getElementById("at-o-phone").value || "").trim();
+          arr[i].total = (document.getElementById("at-o-total").value || "").trim() || "0,00";
+          arr[i].paid = (document.getElementById("at-o-paid").value || "").trim() || "0,00";
+          arr[i].status = document.getElementById("at-o-status").value || "Yangi";
+          arr[i].note = (document.getElementById("at-o-note").value || "").trim();
+          arr[i].itemsText = (document.getElementById("at-o-items").value || "").trim();
+          arr[i].savedAt = Date.now();
+          break;
+        }
+      }
+      saveOrdersList(arr);
+      closeReopen();
+      renderOneYearOrdersToTable();
+    };
+
+    document.getElementById("at-o-delete").onclick = function () {
+      if (!currentEditingOrder) return;
+      var arr = loadAndPruneOrders().filter(function (item) {
+        return String(item.number) !== String(currentEditingOrder.number);
+      });
+      saveOrdersList(arr);
+      closeReopen();
+      renderOneYearOrdersToTable();
+    };
+  }
+
+  function recordNewOrderFromForm() {
+    var inputs = document.querySelectorAll("input, textarea, select");
+    var client = "";
+    var total = "";
+    var paid = "";
+    var phone = "";
+    var note = "";
+
+    for (var i = 0; i < inputs.length; i++) {
+      var el = inputs[i];
+      var ph = (el.getAttribute("placeholder") || "").toLowerCase();
+      var val = (el.value || "").trim();
+      if (!val) continue;
+      if (!client && (ph.indexOf("mijoz") !== -1 || ph.indexOf("kontragent") !== -1)) client = val;
+      if (!phone && (ph.indexOf("telefon") !== -1 || ph.indexOf("+998") !== -1)) phone = val;
+      if (!note && (ph.indexOf("manzil") !== -1 || ph.indexOf("izoh") !== -1)) note = val;
+      if (!paid && ph.indexOf("to'langan") !== -1) paid = formatAmount(parseAmount(val));
+    }
+
+    var allTextNodes = document.querySelectorAll("div, span, b, strong");
+    for (var j = 0; j < allTextNodes.length; j++) {
+      var t = (allTextNodes[j].textContent || "").trim();
+      if (t.indexOf("Umumiy summa:") !== -1) {
+        total = t.replace(/Umumiy summa:/i, "").trim();
+        break;
+      }
+    }
+
+    if (!client && !total) return;
+
+    var arr = loadAndPruneOrders();
+    var maxNum = 566;
+    for (var k = 0; k < arr.length; k++) {
+      var n = Number(arr[k].number) || 0;
+      if (n > maxNum) maxNum = n;
+    }
+
+    arr.unshift({
+      number: String(maxNum + 1),
+      date: getNowString(),
+      client: client || "Yangi xaridor",
+      organization: "Uzun tumani ASIA TECH",
+      total: total || "0,00",
+      paid: paid || "0,00",
+      status: "Yangi",
+      phone: phone,
+      note: note,
+      itemsText: "",
+      savedAt: Date.now()
+    });
+    saveOrdersList(arr);
+    setTimeout(renderOneYearOrdersToTable, 250);
+  }
+
+  document.addEventListener("click", function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest("button, a") : null;
+    if (!btn) return;
+    var txt = (btn.textContent || "").trim().toLowerCase();
+    if (txt === "saqlash") {
+      setTimeout(recordNewOrderFromForm, 180);
+    }
+  });
+
+  window.loadOneYearOrders = function () {
+    captureDomOrdersIntoStorage();
+    renderOneYearOrdersToTable();
+  };
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () {
+      window.loadOneYearOrders();
+    });
+  } else {
+    window.loadOneYearOrders();
+  }
+  setInterval(renderOneYearOrdersToTable, 2000);
+})();
+
   </script>
 </body>
 </html>
