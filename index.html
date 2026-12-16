@@ -13396,6 +13396,457 @@
   }
   setInterval(injectCompanyQrButton, 1500);
 })();
+(function () {
+  if (window.__asiatechRealIsoQrReady) return;
+  window.__asiatechRealIsoQrReady = true;
+
+  var CARD_STORAGE_KEY = "asiatech_ms_uz_company_card_qr_v1";
+  var MODAL_ID = "asiatech-company-card-qr-modal";
+  var DEFAULT_HOLDER = "Asiatech";
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function cleanCardNumber(raw) {
+    return String(raw || "")
+      .replace(/\D/g, "")
+      .slice(0, 19);
+  }
+
+  function formatCardPretty(digits) {
+    var d = cleanCardNumber(digits);
+    return d.replace(/(\d{4})(?=\d)/g, "$1 ");
+  }
+
+  function loadCardConfig() {
+    try {
+      var raw = localStorage.getItem(CARD_STORAGE_KEY);
+      var obj = raw ? JSON.parse(raw) : {};
+      return {
+        holder: DEFAULT_HOLDER,
+        cardNumber: cleanCardNumber(obj && obj.cardNumber ? obj.cardNumber : "")
+      };
+    } catch (e) {
+      return { holder: DEFAULT_HOLDER, cardNumber: "" };
+    }
+  }
+
+  function saveCardConfig(cardNumber) {
+    var cfg = {
+      holder: DEFAULT_HOLDER,
+      cardNumber: cleanCardNumber(cardNumber)
+    };
+    try {
+      localStorage.setItem(CARD_STORAGE_KEY, JSON.stringify(cfg));
+    } catch (e) {}
+    return cfg;
+  }
+
+  function buildQrPayload(cfg) {
+    var pretty = formatCardPretty(cfg.cardNumber) || "0000 0000 0000 0000";
+    return "Asiatech | Karta: " + pretty;
+  }
+
+  /* GF(256) arifmetikasi va Reed-Solomon ECC (QR Version 2/3, ECC Level L) */
+  var GF_EXP = new Array(256);
+  var GF_LOG = new Array(256);
+  (function initGaloisField() {
+    var x = 1;
+    for (var i = 0; i < 255; i++) {
+      GF_EXP[i] = x;
+      GF_LOG[x] = i;
+      x <<= 1;
+      if (x & 0x100) x ^= 0x11d;
+    }
+    for (var j = 255; j < 512; j++) {
+      GF_EXP[j] = GF_EXP[j - 255];
+    }
+  })();
+
+  function gfMul(a, b) {
+    if (a === 0 || b === 0) return 0;
+    return GF_EXP[(GF_LOG[a] + GF_LOG[b]) % 255];
+  }
+
+  function makeRsGenerator(eccLen) {
+    var poly = [1];
+    for (var i = 0; i < eccLen; i++) {
+      var next = new Array(poly.length + 1).fill(0);
+      for (var j = 0; j < poly.length; j++) {
+        next[j] ^= poly[j];
+        next[j + 1] ^= gfMul(poly[j], GF_EXP[i]);
+      }
+      poly = next;
+    }
+    return poly;
+  }
+
+  function computeRsEcc(dataBytes, eccLen) {
+    var gen = makeRsGenerator(eccLen);
+    var rem = new Array(eccLen).fill(0);
+    for (var i = 0; i < dataBytes.length; i++) {
+      var factor = dataBytes[i] ^ rem[0];
+      rem.shift();
+      rem.push(0);
+      for (var j = 0; j < eccLen; j++) {
+        rem[j] ^= gfMul(gen[j + 1], factor);
+      }
+    }
+    return rem;
+  }
+
+  function encodeBytePayloadToCodewords(text, totalDataCodewords) {
+    var utf8Bytes = [];
+    for (var i = 0; i < text.length; i++) {
+      var code = text.charCodeAt(i);
+      if (code < 0x80) {
+        utf8Bytes.push(code);
+      } else if (code < 0x800) {
+        utf8Bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+      } else {
+        utf8Bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+      }
+    }
+
+    var maxPayloadBytes = totalDataCodewords - 3;
+    var clipped = utf8Bytes.slice(0, Math.max(1, maxPayloadBytes));
+
+    var bits = [];
+    function pushBits(val, len) {
+      for (var b = len - 1; b >= 0; b--) {
+        bits.push((val >> b) & 1);
+      }
+    }
+
+    /* Byte mode indicator = 0100 (4), character count = 8 bits */
+    pushBits(4, 4);
+    pushBits(clipped.length, 8);
+    for (var k = 0; k < clipped.length; k++) {
+      pushBits(clipped[k], 8);
+    }
+
+    var totalDataBits = totalDataCodewords * 8;
+    var terminatorLen = Math.min(4, totalDataBits - bits.length);
+    for (var t = 0; t < terminatorLen; t++) bits.push(0);
+    while (bits.length % 8 !== 0) bits.push(0);
+
+    var out = [];
+    for (var idx = 0; idx < bits.length; idx += 8) {
+      var byteVal = 0;
+      for (var bitPos = 0; bitPos < 8; bitPos++) {
+        byteVal = (byteVal << 1) | (bits[idx + bitPos] || 0);
+      }
+      out.push(byteVal);
+    }
+
+    var padToggle = 0;
+    while (out.length < totalDataCodewords) {
+      out.push(padToggle === 0 ? 0xec : 0x11);
+      padToggle ^= 1;
+    }
+    return out;
+  }
+
+  /* QR Version 2 (25x25, 34 data codewords + 10 ECC) yoki Version 3 (29x29, 55 data + 15 ECC) */
+  function buildIsoQrMatrix(text) {
+    var useV3 = text.length > 26;
+    var version = useV3 ? 3 : 2;
+    var size = useV3 ? 29 : 25;
+    var dataLen = useV3 ? 55 : 34;
+    var eccLen = useV3 ? 15 : 10;
+
+    var dataCw = encodeBytePayloadToCodewords(text, dataLen);
+    var eccCw = computeRsEcc(dataCw, eccLen);
+    var allCw = dataCw.concat(eccCw);
+
+    var grid = [];
+    var isFunction = [];
+    for (var r = 0; r < size; r++) {
+      grid[r] = new Array(size).fill(false);
+      isFunction[r] = new Array(size).fill(false);
+    }
+
+    function setFunc(rr, cc, val) {
+      if (rr < 0 || rr >= size || cc < 0 || cc >= size) return;
+      grid[rr][cc] = Boolean(val);
+      isFunction[rr][cc] = true;
+    }
+
+    function drawFinder(topR, leftC) {
+      for (var dr = -1; dr <= 7; dr++) {
+        for (var dc = -1; dc <= 7; dc++) {
+          var rPos = topR + dr;
+          var cPos = leftC + dc;
+          if (rPos < 0 || rPos >= size || cPos < 0 || cPos >= size) continue;
+          var dark =
+            (dr >= 0 && dr <= 6 && (dc === 0 || dc === 6)) ||
+            (dc >= 0 && dc <= 6 && (dr === 0 || dr === 6)) ||
+            (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4);
+          setFunc(rPos, cPos, dark);
+        }
+      }
+    }
+
+    drawFinder(0, 0);
+    drawFinder(0, size - 7);
+    drawFinder(size - 7, 0);
+
+    /* Alignment pattern (18,18 for v2; 22,22 for v3) */
+    var alignCenter = version === 3 ? 22 : 18;
+    for (var ar = -2; ar <= 2; ar++) {
+      for (var ac = -2; ac <= 2; ac++) {
+        var isAlignDark = Math.max(Math.abs(ar), Math.abs(ac)) === 2 || (ar === 0 && ac === 0);
+        setFunc(alignCenter + ar, alignCenter + ac, isAlignDark);
+      }
+    }
+
+    /* Timing patterns */
+    for (var i = 8; i < size - 8; i++) {
+      setFunc(6, i, i % 2 === 0);
+      setFunc(i, 6, i % 2 === 0);
+    }
+
+    /* Dark module */
+    setFunc(size - 8, 8, true);
+
+    /* Reserve format info cells */
+    for (var f = 0; f < 9; f++) {
+      if (f !== 6) {
+        isFunction[8][f] = true;
+        isFunction[f][8] = true;
+      }
+    }
+    for (var f2 = 0; f2 < 8; f2++) {
+      isFunction[8][size - 1 - f2] = true;
+      isFunction[size - 1 - f2][8] = true;
+    }
+
+    /* Zig-zag data placement */
+    var bitStream = [];
+    for (var cIdx = 0; cIdx < allCw.length; cIdx++) {
+      for (var bIdx = 7; bIdx >= 0; bIdx--) {
+        bitStream.push((allCw[cIdx] >> bIdx) & 1);
+      }
+    }
+
+    var bitPtr = 0;
+    var upward = true;
+    for (var col = size - 1; col >= 1; col -= 2) {
+      if (col === 6) col = 5;
+      var rowStart = upward ? size - 1 : 0;
+      var rowEnd = upward ? 0 : size - 1;
+      var step = upward ? -1 : 1;
+
+      for (var row = rowStart; ; row += step) {
+        for (var sub = 0; sub < 2; sub++) {
+          var targetCol = col - sub;
+          if (!isFunction[row][targetCol]) {
+            var bitVal = bitPtr < bitStream.length ? bitStream[bitPtr] : 0;
+            bitPtr++;
+            /* Mask 0: (row + col) % 2 === 0 */
+            var masked = ((row + targetCol) % 2 === 0) ? (bitVal ^ 1) : bitVal;
+            grid[row][targetCol] = masked === 1;
+          }
+        }
+        if (row === rowEnd) break;
+      }
+      upward = !upward;
+    }
+
+    /* Format string for ECC Level L (01) and Mask 0 (000) -> BCH (1335) -> 0x77c0 -> 111011111000100 */
+    var formatBits = [1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0];
+    for (var fb = 0; fb < 15; fb++) {
+      var bit = formatBits[fb] === 1;
+      if (fb < 6) grid[fb][8] = bit;
+      else if (fb === 6) grid[7][8] = bit;
+      else if (fb === 7) grid[8][8] = bit;
+      else if (fb === 8) grid[8][7] = bit;
+      else grid[8][14 - fb] = bit;
+
+      if (fb < 8) grid[8][size - 1 - fb] = bit;
+      else grid[size - 15 + fb][8] = bit;
+    }
+
+    return grid;
+  }
+
+  function renderQrCanvas(canvasEl, payloadText) {
+    if (!canvasEl) return;
+    var ctx = canvasEl.getContext("2d");
+    if (!ctx) return;
+
+    var matrix = buildIsoQrMatrix(payloadText);
+    var n = matrix.length;
+    var quietZone = 4;
+    var totalCells = n + quietZone * 2;
+    var cellSize = Math.max(4, Math.floor(canvasEl.width / totalCells));
+    var offset = Math.floor((canvasEl.width - cellSize * totalCells) / 2);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvasEl.width, canvasEl.height);
+
+    ctx.fillStyle = "#000000";
+    for (var r = 0; r < n; r++) {
+      for (var c = 0; c < n; c++) {
+        if (matrix[r][c]) {
+          ctx.fillRect(
+            offset + (c + quietZone) * cellSize,
+            offset + (r + quietZone) * cellSize,
+            cellSize,
+            cellSize
+          );
+        }
+      }
+    }
+  }
+
+  function openCompanyCardQrModal() {
+    var old = document.getElementById(MODAL_ID);
+    if (old) old.remove();
+
+    var cfg = loadCardConfig();
+    var payload = buildQrPayload(cfg);
+
+    var modal = document.createElement("div");
+    modal.id = MODAL_ID;
+    modal.style.cssText =
+      "position:fixed;inset:0;background:rgba(15,23,42,0.72);display:flex;align-items:center;" +
+      "justify-content:center;z-index:2147483645;padding:14px;font-family:\"Segoe UI\",Arial,sans-serif;";
+
+    modal.innerHTML =
+      "<div style='width:100%;max-width:440px;background:#ffffff;color:#0f172a;border-radius:12px;" +
+      "overflow:hidden;border:1px solid #cbd5e1;box-shadow:0 18px 44px rgba(15,23,42,0.35);'>" +
+      "<div style='padding:12px 16px;background:#0f172a;color:#ffffff;display:flex;justify-content:space-between;align-items:center;'>" +
+      "<span style='font-weight:800;font-size:14px;'>Asiatech — Karta QR kodi (Skaner uchun)</span>" +
+      "<button type='button' id='at-cqr-x' style='background:none;border:none;color:#cbd5e1;font-size:20px;cursor:pointer;'>&times;</button>" +
+      "</div>" +
+      "<div style='padding:16px;display:flex;flex-direction:column;align-items:center;gap:10px;font-size:12px;'>" +
+      "<div style='width:100%;'>" +
+      "<label style='display:block;font-weight:700;color:#334155;margin-bottom:3px;'>Karta raqami</label>" +
+      "<div style='display:flex;gap:6px;'>" +
+      "<input type='text' id='at-cqr-card-inp' value=\"" + esc(formatCardPretty(cfg.cardNumber)) + "\" " +
+      "placeholder='8600 0000 0000 0000' maxlength='23' " +
+      "style='flex:1;padding:8px 10px;border:1px solid #94a3b8;border-radius:7px;font-size:13px;font-weight:700;color:#0f172a;background:#ffffff;' />" +
+      "<button type='button' id='at-cqr-save-btn' " +
+      "style='padding:8px 12px;border:none;border-radius:7px;background:#0284c7;color:#ffffff;font-weight:700;cursor:pointer;'>Saqlash</button>" +
+      "</div>" +
+      "</div>" +
+      "<div style='padding:12px;border:1px solid #e2e8f0;border-radius:10px;background:#ffffff;display:flex;flex-direction:column;align-items:center;width:100%;box-sizing:border-box;'>" +
+      "<canvas id='at-cqr-canvas' width='240' height='240' style='border-radius:6px;background:#ffffff;border:1px solid #e2e8f0;'></canvas>" +
+      "<div id='at-cqr-holder-label' style='margin-top:8px;font-size:14px;font-weight:800;color:#0f172a;'>Asiatech</div>" +
+      "<div id='at-cqr-num-label' style='font-size:13px;font-weight:700;color:#0284c7;margin-top:2px;'>" +
+      esc(formatCardPretty(cfg.cardNumber) || "Karta raqamini kiriting") + "</div>" +
+      "<div id='at-cqr-payload-label' style='font-size:10px;color:#64748b;margin-top:4px;word-break:break-all;text-align:center;'>" +
+      esc(payload) + "</div>" +
+      "</div>" +
+      "</div>" +
+      "<div style='padding:10px 16px;background:#f8fafc;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;'>" +
+      "<button type='button' id='at-cqr-copy' style='padding:7px 12px;border:1px solid #cbd5e1;background:#ffffff;color:#0f172a;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer;'>Ma'lumotni nusxalash</button>" +
+      "<button type='button' id='at-cqr-print' style='padding:7px 14px;border:none;background:#16a34a;color:#ffffff;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer;'>QR chop etish</button>" +
+      "</div>" +
+      "</div>";
+
+    document.body.appendChild(modal);
+
+    var cardInp = document.getElementById("at-cqr-card-inp");
+    var saveBtn = document.getElementById("at-cqr-save-btn");
+    var canvasEl = document.getElementById("at-cqr-canvas");
+    var numLbl = document.getElementById("at-cqr-num-label");
+    var payLbl = document.getElementById("at-cqr-payload-label");
+
+    function refreshQrView() {
+      var digits = cleanCardNumber(cardInp.value);
+      var pretty = formatCardPretty(digits);
+      var text = buildQrPayload({ holder: DEFAULT_HOLDER, cardNumber: digits });
+      numLbl.textContent = pretty || "Karta raqamini kiriting";
+      payLbl.textContent = text;
+      renderQrCanvas(canvasEl, text);
+    }
+
+    refreshQrView();
+
+    cardInp.oninput = function () {
+      var formatted = formatCardPretty(cardInp.value);
+      cardInp.value = formatted;
+      refreshQrView();
+    };
+
+    saveBtn.onclick = function () {
+      var saved = saveCardConfig(cardInp.value);
+      cardInp.value = formatCardPretty(saved.cardNumber);
+      refreshQrView();
+    };
+
+    document.getElementById("at-cqr-copy").onclick = function () {
+      var txt = buildQrPayload(saveCardConfig(cardInp.value));
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt);
+      }
+    };
+
+    document.getElementById("at-cqr-print").onclick = function () {
+      var saved = saveCardConfig(cardInp.value);
+      var dataUrl = canvasEl.toDataURL("image/png");
+      var w = window.open("", "_blank", "width=340,height=440");
+      if (!w) return;
+      w.document.open();
+      w.document.write(
+        "<!DOCTYPE html><html><head><title>Asiatech QR</title>" +
+        "<style>body{width:58mm;margin:0 auto;padding:8px;text-align:center;font-family:\"Segoe UI\",Arial,sans-serif;color:#000;}@page{size:58mm auto;margin:0;}</style></head><body>" +
+        "<div style='font-weight:800;font-size:14px;'>Asiatech</div>" +
+        "<div style='font-size:12px;margin:4px 0 8px 0;'>" + esc(formatCardPretty(saved.cardNumber)) + "</div>" +
+        "<img src='" + dataUrl + "' style='width:180px;height:180px;' />" +
+        "</body></html>"
+      );
+      w.document.close();
+      w.focus();
+      setTimeout(function () {
+        w.print();
+        w.close();
+      }, 250);
+    };
+
+    function closeQr() {
+      if (modal && modal.parentNode) modal.parentNode.removeChild(modal);
+    }
+
+    document.getElementById("at-cqr-x").onclick = closeQr;
+    modal.addEventListener("click", function (ev) {
+      if (ev.target === modal) closeQr();
+    });
+  }
+
+  function injectCompanyQrButton() {
+    if (document.getElementById("at-company-qr-trigger")) return;
+
+    var btn = document.createElement("button");
+    btn.id = "at-company-qr-trigger";
+    btn.type = "button";
+    btn.textContent = "Asiatech QR";
+    btn.style.cssText =
+      "position:fixed;bottom:14px;left:14px;z-index:2147483639;padding:8px 12px;" +
+      "border-radius:8px;border:1px solid #38bdf8;background:#0f172a;color:#ffffff;" +
+      "font-size:12px;font-weight:800;cursor:pointer;box-shadow:0 6px 18px rgba(15,23,42,0.25);" +
+      "font-family:\"Segoe UI\",Arial,sans-serif;";
+
+    btn.onclick = openCompanyCardQrModal;
+    document.body.appendChild(btn);
+  }
+
+  window.asiatechOpenCompanyCardQr = openCompanyCardQrModal;
+
+  if (document.body) {
+    injectCompanyQrButton();
+  } else {
+    document.addEventListener("DOMContentLoaded", injectCompanyQrButton);
+  }
+  setInterval(injectCompanyQrButton, 1500);
+})();
 
   </script>
 </body>
