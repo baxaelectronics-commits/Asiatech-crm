@@ -12081,6 +12081,101 @@
   }
   setInterval(renderProLogos, 1500);
 })();
+    (function () {
+  if (window.__asiatechFinalCleanLogoReady) return;
+  window.__asiatechFinalCleanLogoReady = true;
+
+  var BRAND_TITLE = "ASIATECH";
+  var BRAND_SUBTITLE = "Electronics • Savdo va Ombor";
+
+  function clearOldBrokenLogos() {
+    var oldMarked = document.querySelectorAll("[data-at-logo-styled], [data-at-clean-logo], [data-at-hex-logo]");
+    for (var i = 0; i < oldMarked.length; i++) {
+      var el = oldMarked[i];
+      el.removeAttribute("data-at-logo-styled");
+      el.removeAttribute("data-at-clean-logo");
+      el.removeAttribute("data-at-hex-logo");
+      el.removeAttribute("style");
+      var plain = (el.textContent || "").replace(/PRO/g, "").trim();
+      if (plain.toLowerCase().indexOf("asiatech") !== -1) {
+        el.textContent = BRAND_TITLE;
+      }
+    }
+  }
+
+  function makeLogoMark(px) {
+    var sz = px || 26;
+    return (
+      "<svg width='" + sz + "' height='" + sz + "' viewBox='0 0 32 32' fill='none' xmlns='http://www.w3.org/2000/svg' style='display:block;flex-shrink:0;'>" +
+      "<rect x='1' y='1' width='30' height='30' rx='8' fill='url(#atFinalGrad)' stroke='#7dd3fc' stroke-width='1.4'/>" +
+      "<defs>" +
+      "<linearGradient id='atFinalGrad' x1='0' y1='0' x2='32' y2='32' gradientUnits='userSpaceOnUse'>" +
+      "<stop offset='0%' stop-color='#0ea5e9'/>" +
+      "<stop offset='100%' stop-color='#1d4ed8'/>" +
+      "</linearGradient>" +
+      "</defs>" +
+      "<path d='M16 7L24.5 23H20.8L16 13.5L11.2 23H7.5L16 7Z' fill='#ffffff'/>" +
+      "<circle cx='16' cy='21' r='2.3' fill='#fde047'/>" +
+      "</svg>"
+    );
+  }
+
+  function applyFinalAsiantechLogo() {
+    var all = document.querySelectorAll("div, span, a, button");
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (el.getAttribute("data-at-final-logo") === "1") continue;
+      if (el.closest("[data-at-final-logo='1']")) continue;
+      if (el.querySelector("table, input, select, textarea, canvas, svg")) continue;
+
+      var txt = (el.textContent || "").trim();
+      if (!txt || txt.length > 20) continue;
+
+      var rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+      if (!rect || rect.width < 16 || rect.height < 14 || rect.height > 64 || rect.width > 240) continue;
+
+      if (txt.toLowerCase() === "asiatech") {
+        el.setAttribute("data-at-final-logo", "1");
+        if (rect.height >= 26) {
+          el.style.cssText =
+            "display:inline-flex;align-items:center;gap:8px;padding:4px 11px 4px 6px;" +
+            "border-radius:9px;background:#0f172a;color:#ffffff;border:1px solid #38bdf8;" +
+            "box-shadow:0 3px 10px rgba(15,23,42,0.22);font-weight:800;font-size:15px;" +
+            "letter-spacing:0.8px;line-height:1;width:auto;height:auto;max-width:none;";
+          el.innerHTML = makeLogoMark(26) + "<span>" + BRAND_TITLE + "</span>";
+        } else {
+          el.style.cssText =
+            "display:inline-flex;align-items:center;gap:5px;padding:2px 8px 2px 5px;" +
+            "border-radius:7px;background:#0f172a;color:#ffffff;border:1px solid #38bdf8;" +
+            "font-weight:700;font-size:11px;line-height:1.1;width:auto;height:auto;max-width:none;";
+          el.innerHTML = makeLogoMark(15) + "<span>" + BRAND_TITLE + "</span>";
+        }
+      }
+    }
+
+    var subs = document.querySelectorAll("div, span, p");
+    for (var j = 0; j < subs.length; j++) {
+      var s = subs[j];
+      if (s.getAttribute("data-at-final-sub") === "1") continue;
+      if (s.children.length > 0) continue;
+      var st = (s.textContent || "").trim();
+      if (st.indexOf("Electronics") !== -1 && st.indexOf("Ombor") !== -1 && st.length < 75) {
+        s.setAttribute("data-at-final-sub", "1");
+        s.style.color = "#e0f2fe";
+        s.style.fontWeight = "500";
+        s.textContent = BRAND_SUBTITLE;
+      }
+    }
+  }
+
+  clearOldBrokenLogos();
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", applyFinalAsiantechLogo);
+  } else {
+    applyFinalAsiantechLogo();
+  }
+  setInterval(applyFinalAsiantechLogo, 1500);
+})();
   </script>
 </body>
 </html>
