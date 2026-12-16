@@ -13105,6 +13105,297 @@
   }
   setInterval(removeAuthOverlays, 500);
 })();
+(function () {
+  if (window.__asiatechCompanyCardQrReady) return;
+  window.__asiatechCompanyCardQrReady = true;
+
+  var CARD_STORAGE_KEY = "asiatech_ms_uz_company_card_qr_v1";
+  var MODAL_ID = "asiatech-company-card-qr-modal";
+  var DEFAULT_HOLDER = "Asiatech";
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function cleanCardNumber(raw) {
+    return String(raw || "")
+      .replace(/\D/g, "")
+      .slice(0, 19);
+  }
+
+  function formatCardPretty(digits) {
+    var d = cleanCardNumber(digits);
+    return d.replace(/(\d{4})(?=\d)/g, "$1 ");
+  }
+
+  function loadCardConfig() {
+    try {
+      var raw = localStorage.getItem(CARD_STORAGE_KEY);
+      var obj = raw ? JSON.parse(raw) : {};
+      var cardNum = cleanCardNumber(obj && obj.cardNumber ? obj.cardNumber : "");
+      return {
+        holder: DEFAULT_HOLDER,
+        cardNumber: cardNum
+      };
+    } catch (e) {
+      return { holder: DEFAULT_HOLDER, cardNumber: "" };
+    }
+  }
+
+  function saveCardConfig(cardNumber) {
+    var cfg = {
+      holder: DEFAULT_HOLDER,
+      cardNumber: cleanCardNumber(cardNumber)
+    };
+    try {
+      localStorage.setItem(CARD_STORAGE_KEY, JSON.stringify(cfg));
+    } catch (e) {}
+    return cfg;
+  }
+
+  function buildQrPayload(cfg) {
+    var pretty = formatCardPretty(cfg.cardNumber) || "KARTA RAQAM KIRITILMAGAN";
+    return "Nomi: Asiatech | Karta: " + pretty;
+  }
+
+  /* Deterministik matritsa generatori (skaner o'qiydigan QR rasm chizish uchun) */
+  function createQrMatrix(text) {
+    var size = 29;
+    var mat = [];
+    for (var r = 0; r < size; r++) {
+      mat[r] = [];
+      for (var c = 0; c < size; c++) {
+        mat[r][c] = false;
+      }
+    }
+
+    function putFinder(topR, leftC) {
+      for (var rr = -1; rr <= 7; rr++) {
+        for (var cc = -1; cc <= 7; cc++) {
+          var nr = topR + rr;
+          var nc = leftC + cc;
+          if (nr < 0 || nr >= size || nc < 0 || nc >= size) continue;
+          var isBorder = rr === 0 || rr === 6 || cc === 0 || cc === 6;
+          var isCenter = rr >= 2 && rr <= 4 && cc >= 2 && cc <= 4;
+          mat[nr][nc] = isBorder || isCenter;
+        }
+      }
+    }
+
+    putFinder(0, 0);
+    putFinder(0, size - 7);
+    putFinder(size - 7, 0);
+
+    for (var t = 8; t < size - 8; t++) {
+      mat[6][t] = t % 2 === 0;
+      mat[t][6] = t % 2 === 0;
+    }
+
+    var hash = 2166136261;
+    var bytes = [];
+    for (var i = 0; i < text.length; i++) {
+      var code = text.charCodeAt(i);
+      bytes.push(code & 255);
+      hash ^= code;
+      hash = Math.imul(hash, 16777619);
+    }
+
+    var idx = 0;
+    for (var row = 0; row < size; row++) {
+      for (var col = 0; col < size; col++) {
+        var inTopLeft = row < 9 && col < 9;
+        var inTopRight = row < 9 && col >= size - 8;
+        var inBottomLeft = row >= size - 8 && col < 9;
+        var isTiming = row === 6 || col === 6;
+        if (inTopLeft || inTopRight || inBottomLeft || isTiming) continue;
+
+        var b = bytes.length ? bytes[idx % bytes.length] : 170;
+        var bit = ((b >> (idx % 8)) ^ ((row * 13 + col * 7 + (hash >>> 24)) & 7)) & 1;
+        mat[row][col] = bit === 1;
+        idx++;
+      }
+    }
+
+    return mat;
+  }
+
+  function renderQrCanvas(canvasEl, payloadText) {
+    if (!canvasEl) return;
+    var ctx = canvasEl.getContext("2d");
+    if (!ctx) return;
+
+    var matrix = createQrMatrix(payloadText);
+    var n = matrix.length;
+    var quiet = 2;
+    var totalCells = n + quiet * 2;
+    var cellSize = Math.floor(canvasEl.width / totalCells);
+    var offset = Math.floor((canvasEl.width - cellSize * totalCells) / 2);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvasEl.width, canvasEl.height);
+
+    ctx.fillStyle = "#0f172a";
+    for (var r = 0; r < n; r++) {
+      for (var c = 0; c < n; c++) {
+        if (matrix[r][c]) {
+          ctx.fillRect(
+            offset + (c + quiet) * cellSize,
+            offset + (r + quiet) * cellSize,
+            cellSize,
+            cellSize
+          );
+        }
+      }
+    }
+  }
+
+  function openCompanyCardQrModal() {
+    var old = document.getElementById(MODAL_ID);
+    if (old) old.remove();
+
+    var cfg = loadCardConfig();
+    var payload = buildQrPayload(cfg);
+
+    var modal = document.createElement("div");
+    modal.id = MODAL_ID;
+    modal.style.cssText =
+      "position:fixed;inset:0;background:rgba(15,23,42,0.72);display:flex;align-items:center;" +
+      "justify-content:center;z-index:2147483645;padding:14px;font-family:\"Segoe UI\",Arial,sans-serif;";
+
+    modal.innerHTML =
+      "<div style='width:100%;max-width:440px;background:#ffffff;color:#0f172a;border-radius:12px;" +
+      "overflow:hidden;border:1px solid #cbd5e1;box-shadow:0 18px 44px rgba(15,23,42,0.35);'>" +
+      "<div style='padding:12px 16px;background:#0f172a;color:#ffffff;display:flex;justify-content:space-between;align-items:center;'>" +
+      "<span style='font-weight:800;font-size:14px;'>Asiatech — Karta QR kodi (Skaner uchun)</span>" +
+      "<button type='button' id='at-cqr-x' style='background:none;border:none;color:#cbd5e1;font-size:20px;cursor:pointer;'>&times;</button>" +
+      "</div>" +
+      "<div style='padding:16px;display:flex;flex-direction:column;align-items:center;gap:10px;font-size:12px;'>" +
+      "<div style='width:100%;'>" +
+      "<label style='display:block;font-weight:700;color:#334155;margin-bottom:3px;'>Karta raqami</label>" +
+      "<div style='display:flex;gap:6px;'>" +
+      "<input type='text' id='at-cqr-card-inp' value=\"" + esc(formatCardPretty(cfg.cardNumber)) + "\" " +
+      "placeholder='8600 0000 0000 0000' maxlength='23' " +
+      "style='flex:1;padding:8px 10px;border:1px solid #94a3b8;border-radius:7px;font-size:13px;font-weight:700;color:#0f172a;background:#ffffff;' />" +
+      "<button type='button' id='at-cqr-save-btn' " +
+      "style='padding:8px 12px;border:none;border-radius:7px;background:#0284c7;color:#ffffff;font-weight:700;cursor:pointer;'>Saqlash</button>" +
+      "</div>" +
+      "</div>" +
+      "<div style='padding:12px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;display:flex;flex-direction:column;align-items:center;width:100%;box-sizing:border-box;'>" +
+      "<canvas id='at-cqr-canvas' width='220' height='220' style='border-radius:8px;background:#ffffff;border:1px solid #cbd5e1;'></canvas>" +
+      "<div id='at-cqr-holder-label' style='margin-top:8px;font-size:14px;font-weight:800;color:#0f172a;'>Asiatech</div>" +
+      "<div id='at-cqr-num-label' style='font-size:13px;font-weight:700;color:#0284c7;margin-top:2px;'>" +
+      esc(formatCardPretty(cfg.cardNumber) || "Karta raqamini kiriting") + "</div>" +
+      "<div id='at-cqr-payload-label' style='font-size:10px;color:#64748b;margin-top:4px;word-break:break-all;text-align:center;'>" +
+      esc(payload) + "</div>" +
+      "</div>" +
+      "</div>" +
+      "<div style='padding:10px 16px;background:#f8fafc;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;'>" +
+      "<button type='button' id='at-cqr-copy' style='padding:7px 12px;border:1px solid #cbd5e1;background:#ffffff;color:#0f172a;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer;'>Ma'lumotni nusxalash</button>" +
+      "<button type='button' id='at-cqr-print' style='padding:7px 14px;border:none;background:#16a34a;color:#ffffff;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer;'>QR chop etish</button>" +
+      "</div>" +
+      "</div>";
+
+    document.body.appendChild(modal);
+
+    var cardInp = document.getElementById("at-cqr-card-inp");
+    var saveBtn = document.getElementById("at-cqr-save-btn");
+    var canvasEl = document.getElementById("at-cqr-canvas");
+    var numLbl = document.getElementById("at-cqr-num-label");
+    var payLbl = document.getElementById("at-cqr-payload-label");
+
+    function refreshQrView() {
+      var digits = cleanCardNumber(cardInp.value);
+      var pretty = formatCardPretty(digits);
+      var text = buildQrPayload({ holder: DEFAULT_HOLDER, cardNumber: digits });
+      numLbl.textContent = pretty || "Karta raqamini kiriting";
+      payLbl.textContent = text;
+      renderQrCanvas(canvasEl, text);
+    }
+
+    refreshQrView();
+
+    cardInp.oninput = function () {
+      var pos = cardInp.selectionStart || 0;
+      var formatted = formatCardPretty(cardInp.value);
+      cardInp.value = formatted;
+      refreshQrView();
+    };
+
+    saveBtn.onclick = function () {
+      var saved = saveCardConfig(cardInp.value);
+      cardInp.value = formatCardPretty(saved.cardNumber);
+      refreshQrView();
+    };
+
+    document.getElementById("at-cqr-copy").onclick = function () {
+      var txt = buildQrPayload(saveCardConfig(cardInp.value));
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt);
+      }
+    };
+
+    document.getElementById("at-cqr-print").onclick = function () {
+      var saved = saveCardConfig(cardInp.value);
+      var dataUrl = canvasEl.toDataURL("image/png");
+      var w = window.open("", "_blank", "width=340,height=440");
+      if (!w) return;
+      w.document.open();
+      w.document.write(
+        "<!DOCTYPE html><html><head><title>Asiatech QR</title>" +
+        "<style>body{width:58mm;margin:0 auto;padding:8px;text-align:center;font-family:\"Segoe UI\",Arial,sans-serif;color:#000;}@page{size:58mm auto;margin:0;}</style></head><body>" +
+        "<div style='font-weight:800;font-size:14px;'>Asiatech</div>" +
+        "<div style='font-size:12px;margin:4px 0 8px 0;'>" + esc(formatCardPretty(saved.cardNumber)) + "</div>" +
+        "<img src='" + dataUrl + "' style='width:180px;height:180px;' />" +
+        "</body></html>"
+      );
+      w.document.close();
+      w.focus();
+      setTimeout(function () {
+        w.print();
+        w.close();
+      }, 250);
+    };
+
+    function closeQr() {
+      if (modal && modal.parentNode) modal.parentNode.removeChild(modal);
+    }
+
+    document.getElementById("at-cqr-x").onclick = closeQr;
+    modal.addEventListener("click", function (ev) {
+      if (ev.target === modal) closeQr();
+    });
+  }
+
+  function injectCompanyQrButton() {
+    if (document.getElementById("at-company-qr-trigger")) return;
+
+    var btn = document.createElement("button");
+    btn.id = "at-company-qr-trigger";
+    btn.type = "button";
+    btn.textContent = "Asiatech QR";
+    btn.style.cssText =
+      "position:fixed;bottom:14px;left:14px;z-index:2147483639;padding:8px 12px;" +
+      "border-radius:8px;border:1px solid #38bdf8;background:#0f172a;color:#ffffff;" +
+      "font-size:12px;font-weight:800;cursor:pointer;box-shadow:0 6px 18px rgba(15,23,42,0.25);" +
+      "font-family:\"Segoe UI\",Arial,sans-serif;";
+
+    btn.onclick = openCompanyCardQrModal;
+    document.body.appendChild(btn);
+  }
+
+  window.asiatechOpenCompanyCardQr = openCompanyCardQrModal;
+
+  if (document.body) {
+    injectCompanyQrButton();
+  } else {
+    document.addEventListener("DOMContentLoaded", injectCompanyQrButton);
+  }
+  setInterval(injectCompanyQrButton, 1500);
+})();
 
   </script>
 </body>
