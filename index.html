@@ -10146,6 +10146,228 @@
   captureOrdersFromTable();
   setInterval(captureOrdersFromTable, 3000);
 })();
+    (function () {
+  if (window.__asiatechProductEditReady) return;
+  window.__asiatechProductEditReady = true;
+
+  var EDIT_STORAGE_KEY = "asiatech_ms_uz_products_edits_v1";
+  var MODAL_ID = "asiatech-product-edit-modal";
+  var currentTargetRow = null;
+  var currentCodeKey = "";
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function loadEditsMap() {
+    try {
+      var raw = localStorage.getItem(EDIT_STORAGE_KEY);
+      var obj = raw ? JSON.parse(raw) : {};
+      return obj && typeof obj === "object" ? obj : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveEditsMap(map) {
+    try {
+      localStorage.setItem(EDIT_STORAGE_KEY, JSON.stringify(map));
+    } catch (e) {}
+  }
+
+  function findProductsTable() {
+    var tables = document.querySelectorAll("table");
+    for (var i = 0; i < tables.length; i++) {
+      var ths = tables[i].querySelectorAll("thead th");
+      var hText = "";
+      for (var j = 0; j < ths.length; j++) {
+        hText += " " + (ths[j].textContent || "").trim().toLowerCase();
+      }
+      if (hText.indexOf("nomi") !== -1 && (hText.indexOf("kod") !== -1 || hText.indexOf("sotuv narxi") !== -1)) {
+        return tables[i];
+      }
+    }
+    return null;
+  }
+
+  function applySavedEditsToTable() {
+    var table = findProductsTable();
+    if (!table) return;
+    var map = loadEditsMap();
+    var trs = table.querySelectorAll("tbody tr");
+
+    for (var r = 0; r < trs.length; r++) {
+      var row = trs[r];
+      var tds = row.querySelectorAll("td");
+      if (tds.length < 6) continue;
+
+      var origCode = (tds[2].textContent || "").trim();
+      var origName = (tds[1].textContent || "").trim();
+      var key = row.getAttribute("data-at-key") || (origCode || origName);
+      if (!key) continue;
+      row.setAttribute("data-at-key", key);
+      row.style.cursor = "pointer";
+
+      if (map[key]) {
+        var ed = map[key];
+        if (ed.name !== undefined) tds[1].textContent = ed.name;
+        if (ed.code !== undefined) tds[2].textContent = ed.code;
+        if (ed.artikul !== undefined && tds.length > 6) tds[3].textContent = ed.artikul;
+        if (ed.unit !== undefined) tds[tds.length - 3].textContent = ed.unit;
+        if (ed.costPrice !== undefined) tds[tds.length - 2].textContent = ed.costPrice;
+        if (ed.salePrice !== undefined) tds[tds.length - 1].textContent = ed.salePrice;
+      }
+
+      if (!row.getAttribute("data-at-bound")) {
+        row.setAttribute("data-at-bound", "1");
+        row.addEventListener("click", function (ev) {
+          if (ev.target && (ev.target.tagName === "INPUT" || ev.target.tagName === "BUTTON")) return;
+          openEditModalForRow(this);
+        });
+      }
+    }
+  }
+
+  function ensureModal() {
+    var existing = document.getElementById(MODAL_ID);
+    if (existing) return existing;
+
+    var wrap = document.createElement("div");
+    wrap.id = MODAL_ID;
+    wrap.style.cssText =
+      "position:fixed;inset:0;background:rgba(15,23,42,0.55);display:none;align-items:center;" +
+      "justify-content:center;z-index:99999;padding:16px;font-family:'Segoe UI',Arial,sans-serif;";
+
+    wrap.innerHTML =
+      "<div style='width:100%;max-width:440px;background:#ffffff;border-radius:10px;" +
+      "box-shadow:0 12px 32px rgba(15,23,42,0.25);overflow:hidden;border:1px solid #cbd5e1;'>" +
+      "<div style='padding:12px 16px;background:#0f172a;color:#ffffff;display:flex;" +
+      "justify-content:space-between;align-items:center;'>" +
+      "<span style='font-weight:700;font-size:14px;'>Mahsulotni tahrirlash</span>" +
+      "<button type='button' id='at-prod-close' style='background:none;border:none;color:#cbd5e1;" +
+      "font-size:18px;cursor:pointer;line-height:1;'>&times;</button>" +
+      "</div>" +
+      "<div style='padding:14px 16px;display:flex;flex-direction:column;gap:10px;'>" +
+      "<div><label style='display:block;font-size:12px;font-weight:600;color:#334155;margin-bottom:3px;'>Nomi</label>" +
+      "<input type='text' id='at-p-name' style='width:100%;box-sizing:border-box;padding:7px 10px;" +
+      "border:1px solid #cbd5e1;border-radius:6px;font-size:12px;' /></div>" +
+      "<div style='display:grid;grid-template-columns:1fr 1fr;gap:10px;'>" +
+      "<div><label style='display:block;font-size:12px;font-weight:600;color:#334155;margin-bottom:3px;'>Kod</label>" +
+      "<input type='text' id='at-p-code' style='width:100%;box-sizing:border-box;padding:7px 10px;" +
+      "border:1px solid #cbd5e1;border-radius:6px;font-size:12px;' /></div>" +
+      "<div><label style='display:block;font-size:12px;font-weight:600;color:#334155;margin-bottom:3px;'>Birlik</label>" +
+      "<input type='text' id='at-p-unit' style='width:100%;box-sizing:border-box;padding:7px 10px;" +
+      "border:1px solid #cbd5e1;border-radius:6px;font-size:12px;' /></div>" +
+      "</div>" +
+      "<div style='display:grid;grid-template-columns:1fr 1fr;gap:10px;'>" +
+      "<div><label style='display:block;font-size:12px;font-weight:600;color:#334155;margin-bottom:3px;'>Kelish narxi</label>" +
+      "<input type='text' id='at-p-cost' style='width:100%;box-sizing:border-box;padding:7px 10px;" +
+      "border:1px solid #cbd5e1;border-radius:6px;font-size:12px;' /></div>" +
+      "<div><label style='display:block;font-size:12px;font-weight:600;color:#334155;margin-bottom:3px;'>Sotuv narxi</label>" +
+      "<input type='text' id='at-p-sale' style='width:100%;box-sizing:border-box;padding:7px 10px;" +
+      "border:1px solid #cbd5e1;border-radius:6px;font-size:12px;' /></div>" +
+      "</div>" +
+      "</div>" +
+      "<div style='padding:10px 16px;background:#f8fafc;border-top:1px solid #e2e8f0;" +
+      "display:flex;justify-content:flex-end;gap:8px;'>" +
+      "<button type='button' id='at-prod-cancel' style='padding:7px 12px;border:1px solid #cbd5e1;" +
+      "background:#ffffff;color:#334155;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;'>Bekor qilish</button>" +
+      "<button type='button' id='at-prod-save' style='padding:7px 14px;border:none;background:#0284c7;" +
+      "color:#ffffff;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;'>Saqlash</button>" +
+      "</div>" +
+      "</div>";
+
+    document.body.appendChild(wrap);
+
+    function closeModal() {
+      wrap.style.display = "none";
+      currentTargetRow = null;
+      currentCodeKey = "";
+    }
+
+    document.getElementById("at-prod-close").onclick = closeModal;
+    document.getElementById("at-prod-cancel").onclick = closeModal;
+    wrap.addEventListener("click", function (ev) {
+      if (ev.target === wrap) closeModal();
+    });
+
+    document.getElementById("at-prod-save").onclick = function () {
+      if (!currentTargetRow) return;
+      var tds = currentTargetRow.querySelectorAll("td");
+      var newName = (document.getElementById("at-p-name").value || "").trim();
+      var newCode = (document.getElementById("at-p-code").value || "").trim();
+      var newUnit = (document.getElementById("at-p-unit").value || "").trim();
+      var newCost = (document.getElementById("at-p-cost").value || "").trim();
+      var newSale = (document.getElementById("at-p-sale").value || "").trim();
+
+      if (tds.length >= 6) {
+        if (newName) tds[1].textContent = newName;
+        if (newCode) tds[2].textContent = newCode;
+        tds[tds.length - 3].textContent = newUnit || "dona";
+        tds[tds.length - 2].textContent = newCost || "0,00";
+        tds[tds.length - 1].textContent = newSale || "0,00";
+      }
+
+      var map = loadEditsMap();
+      var key = currentCodeKey || newCode || newName;
+      if (key) {
+        map[key] = {
+          name: newName,
+          code: newCode,
+          unit: newUnit || "dona",
+          costPrice: newCost || "0,00",
+          salePrice: newSale || "0,00"
+        };
+        saveEditsMap(map);
+      }
+      closeModal();
+    };
+
+    return wrap;
+  }
+
+  function openEditModalForRow(row) {
+    var tds = row.querySelectorAll("td");
+    if (tds.length < 6) return;
+    currentTargetRow = row;
+    currentCodeKey = row.getAttribute("data-at-key") || (tds[2].textContent || "").trim() || (tds[1].textContent || "").trim();
+
+    var modal = ensureModal();
+    document.getElementById("at-p-name").value = (tds[1].textContent || "").trim();
+    document.getElementById("at-p-code").value = (tds[2].textContent || "").trim();
+    document.getElementById("at-p-unit").value = (tds[tds.length - 3].textContent || "dona").trim();
+    document.getElementById("at-p-cost").value = (tds[tds.length - 2].textContent || "0,00").trim();
+    document.getElementById("at-p-sale").value = (tds[tds.length - 1].textContent || "0,00").trim();
+    modal.style.display = "flex";
+  }
+
+  document.addEventListener("click", function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest("button, a") : null;
+    if (!btn) return;
+    var txt = (btn.textContent || "").trim();
+    if (txt === "O'zgartirish" || txt === "O‘zgartirish") {
+      var table = findProductsTable();
+      if (!table) return;
+      var checked = table.querySelector("tbody input[type='checkbox']:checked");
+      var row = checked ? checked.closest("tr") : table.querySelector("tbody tr");
+      if (row) {
+        e.preventDefault();
+        openEditModalForRow(row);
+      }
+    }
+  });
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", applySavedEditsToTable);
+  } else {
+    applySavedEditsToTable();
+  }
+  setInterval(applySavedEditsToTable, 1200);
+})();
   </script>
 </body>
 </html>
