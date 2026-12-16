@@ -9651,6 +9651,177 @@
   }
   setInterval(renderBoughtProducts, 2500);
 })();
+    (function () {
+  if (window.__asiatechBarcodeScannerReady) return;
+  window.__asiatechBarcodeScannerReady = true;
+
+  var SCAN_BOX_ID = "asiatech-barcode-scanner-bar";
+  var buffer = "";
+  var lastKeyTime = 0;
+
+  function findPositionsSection() {
+    var nodes = document.querySelectorAll("div, section, h1, h2, h3, h4, span, label");
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      if (el.closest("#" + SCAN_BOX_ID)) continue;
+      if ((el.textContent || "").trim() === "Pozitsiyalar" && el.offsetHeight > 0 && el.offsetHeight < 60) {
+        var container = el.parentElement;
+        for (var d = 0; d < 5 && container; d++) {
+          if (container.querySelector("table") || container.querySelector("input")) {
+            return container;
+          }
+          container = container.parentElement;
+        }
+      }
+    }
+    return null;
+  }
+
+  function triggerNativeEvents(input, value) {
+    if (!input) return;
+    input.focus();
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", code: 13, bubbles: true }));
+  }
+
+  function applyScannedCode(rawCode) {
+    var code = String(rawCode || "").trim();
+    if (!code) return;
+
+    var statusEl = document.getElementById("asiatech-scan-status");
+    var section = findPositionsSection();
+
+    var searchInput =
+      (section && section.querySelector("input[placeholder*='Nomi'], input[placeholder*='kod'], input[placeholder*='artikul']")) ||
+      document.querySelector("input[placeholder*='Nomi, kod yoki artikul']");
+
+    if (searchInput) {
+      triggerNativeEvents(searchInput, code);
+      setTimeout(function () {
+        var option = document.querySelector("[role='option'], .autocomplete-item, .dropdown-item, .select-option, li");
+        if (option && option.offsetHeight > 0 && (option.textContent || "").toLowerCase().indexOf(code.toLowerCase()) !== -1) {
+          option.click();
+        }
+      }, 150);
+    } else {
+      var addBtn = section && section.querySelector("button");
+      if (addBtn && (addBtn.textContent || "").indexOf("Pozitsiya") !== -1) {
+        addBtn.click();
+      }
+      var rowInputs = section ? section.querySelectorAll("tbody tr:last-child input") : [];
+      if (rowInputs && rowInputs.length > 0) {
+        var nameInput = rowInputs[0];
+        var qtyInput = rowInputs.length > 1 ? rowInputs[1] : null;
+        if (nameInput.value && nameInput.value.trim() === code && qtyInput) {
+          var currentQty = Number(qtyInput.value) || 1;
+          triggerNativeEvents(qtyInput, currentQty + 1);
+        } else {
+          triggerNativeEvents(nameInput, code);
+        }
+      }
+    }
+
+    if (statusEl) {
+      statusEl.textContent = "Skanlandi: " + code;
+      statusEl.style.color = "#0369a1";
+    }
+  }
+
+  function mountScannerControls() {
+    var section = findPositionsSection();
+    if (!section || document.getElementById(SCAN_BOX_ID)) return;
+
+    var bar = document.createElement("div");
+    bar.id = SCAN_BOX_ID;
+    bar.style.cssText =
+      "display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0 10px 0;" +
+      "padding:8px 12px;background:#f0f9ff;border:1px solid #7dd3fc;border-radius:8px;" +
+      "font-family:'Segoe UI',Arial,sans-serif;font-size:12px;";
+
+    var label = document.createElement("span");
+    label.textContent = "Skaner kodi:";
+    label.style.cssText = "font-weight:700;color:#0f172a;";
+
+    var input = document.createElement("input");
+    input.type = "text";
+    input.id = "asiatech-scan-input";
+    input.placeholder = "Shtrix-kodni skanerlang yoki yozing + Enter...";
+    input.style.cssText =
+      "flex:1;min-width:190px;padding:6px 10px;border:1px solid #0284c7;border-radius:6px;" +
+      "background:#ffffff;color:#0f172a;font-size:12px;outline:none;";
+
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = "Qo'shish";
+    btn.style.cssText =
+      "padding:6px 12px;border:none;border-radius:6px;background:#0284c7;color:#ffffff;" +
+      "font-weight:600;font-size:12px;cursor:pointer;";
+
+    var status = document.createElement("span");
+    status.id = "asiatech-scan-status";
+    status.textContent = "Skaner tayyor";
+    status.style.cssText = "color:#475569;font-size:11px;font-weight:600;";
+
+    function handleSubmit() {
+      var val = input.value;
+      input.value = "";
+      applyScannedCode(val);
+      input.focus();
+    }
+
+    btn.onclick = handleSubmit;
+    input.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        handleSubmit();
+      }
+    });
+
+    bar.appendChild(label);
+    bar.appendChild(input);
+    bar.appendChild(btn);
+    bar.appendChild(status);
+
+    var table = section.querySelector("table");
+    if (table && table.parentNode) {
+      table.parentNode.insertBefore(bar, table);
+    } else {
+      section.appendChild(bar);
+    }
+  }
+
+  document.addEventListener("keydown", function (e) {
+    if (!findPositionsSection()) return;
+    var active = document.activeElement;
+    if (active && active.id === "asiatech-scan-input") return;
+
+    var now = Date.now();
+    if (now - lastKeyTime > 80) {
+      buffer = "";
+    }
+    lastKeyTime = now;
+
+    if (e.key === "Enter") {
+      if (buffer.length >= 3) {
+        var scanned = buffer;
+        buffer = "";
+        applyScannedCode(scanned);
+      } else {
+        buffer = "";
+      }
+      return;
+    }
+
+    if (e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      buffer += e.key;
+    }
+  });
+
+  setInterval(mountScannerControls, 800);
+})();
   </script>
 </body>
 </html>
