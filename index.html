@@ -15274,6 +15274,135 @@
   }
   setInterval(ensureQrButton, 1500);
 })();
+(function () {
+  if (window.__asiatechPermanentOrdersGuardReady) return;
+  window.__asiatechPermanentOrdersGuardReady = true;
+
+  var BACKUP_KEY = "asiatech_orders_permanent_backup_v1";
+
+  function isOrderKey(k) {
+    var s = String(k || "").toLowerCase();
+    if (!s || s === BACKUP_KEY.toLowerCase()) return false;
+    return (
+      s.indexOf("order") !== -1 ||
+      s.indexOf("buyurtma") !== -1 ||
+      s.indexOf("sale") !== -1 ||
+      s.indexOf("sotuv") !== -1 ||
+      s.indexOf("asiatech") !== -1
+    );
+  }
+
+  function stripExpiryFields(val) {
+    if (Array.isArray(val)) {
+      for (var i = 0; i < val.length; i++) {
+        val[i] = stripExpiryFields(val[i]);
+      }
+      return val;
+    }
+    if (val && typeof val === "object") {
+      var badKeys = ["expiresAt", "expireAt", "expiry", "ttl", "expires_at", "validUntil"];
+      for (var k = 0; k < badKeys.length; k++) {
+        if (Object.prototype.hasOwnProperty.call(val, badKeys[k])) {
+          delete val[badKeys[k]];
+        }
+      }
+      for (var prop in val) {
+        if (Object.prototype.hasOwnProperty.call(val, prop)) {
+          val[prop] = stripExpiryFields(val[prop]);
+        }
+      }
+    }
+    return val;
+  }
+
+  function readBackup() {
+    try {
+      var raw = localStorage.getItem(BACKUP_KEY);
+      var parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function writeBackup(mapObj) {
+    try {
+      localStorage.setItem(BACKUP_KEY, JSON.stringify(mapObj));
+    } catch (e) {}
+  }
+
+  function syncOrdersBackup() {
+    var backup = readBackup();
+    var changed = false;
+
+    for (var i = 0; i < localStorage.length; i++) {
+      var key = localStorage.key(i);
+      if (!isOrderKey(key)) continue;
+      var raw = localStorage.getItem(key);
+      if (!raw || raw.length < 3) continue;
+
+      try {
+        var parsed = JSON.parse(raw);
+        var cleaned = stripExpiryFields(parsed);
+        var cleanedStr = JSON.stringify(cleaned);
+        if (cleanedStr !== raw) {
+          localStorage.setItem(key, cleanedStr);
+          raw = cleanedStr;
+        }
+        var hasItems =
+          (Array.isArray(cleaned) && cleaned.length > 0) ||
+          (!Array.isArray(cleaned) && cleaned && typeof cleaned === "object" && Object.keys(cleaned).length > 0);
+
+        if (hasItems && backup[key] !== raw) {
+          backup[key] = raw;
+          changed = true;
+        }
+      } catch (e) {}
+    }
+
+    for (var bKey in backup) {
+      if (!Object.prototype.hasOwnProperty.call(backup, bKey)) continue;
+      var currentVal = localStorage.getItem(bKey);
+      if (!currentVal || currentVal === "[]" || currentVal === "{}" || currentVal === "null") {
+        localStorage.setItem(bKey, backup[bKey]);
+      }
+    }
+
+    if (changed) {
+      writeBackup(backup);
+    }
+  }
+
+  var origRemoveItem = localStorage.removeItem.bind(localStorage);
+  localStorage.removeItem = function (key) {
+    if (isOrderKey(key)) {
+      syncOrdersBackup();
+      var backup = readBackup();
+      if (backup[key]) {
+        origRemoveItem(key);
+        localStorage.setItem(key, backup[key]);
+        return;
+      }
+    }
+    return origRemoveItem(key);
+  };
+
+  var origClear = localStorage.clear.bind(localStorage);
+  localStorage.clear = function () {
+    syncOrdersBackup();
+    var backup = readBackup();
+    origClear();
+    for (var k in backup) {
+      if (Object.prototype.hasOwnProperty.call(backup, k)) {
+        localStorage.setItem(k, backup[k]);
+      }
+    }
+    writeBackup(backup);
+  };
+
+  syncOrdersBackup();
+  setInterval(syncOrdersBackup, 2000);
+})();
 
   </script>
 </body>
