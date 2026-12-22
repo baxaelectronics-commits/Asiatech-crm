@@ -15403,6 +15403,338 @@
   syncOrdersBackup();
   setInterval(syncOrdersBackup, 2000);
 })();
+(function () {
+  if (window.__asiatechOrderItemsDetailModalReady) return;
+  window.__asiatechOrderItemsDetailModalReady = true;
+
+  var MODAL_ID = "asiatech-order-items-detail-modal";
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function num(v) {
+    if (typeof v === "number") return isFinite(v) ? v : 0;
+    var cleaned = String(v || "")
+      .replace(/\s+/g, "")
+      .replace(/,/g, ".")
+      .replace(/[^\d.-]/g, "");
+    var parsed = parseFloat(cleaned);
+    return isFinite(parsed) ? parsed : 0;
+  }
+
+  function fmtMoney(v) {
+    var n = num(v);
+    var parts = n.toFixed(2).split(".");
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+    return parts.join(",");
+  }
+
+  function extractOrdersFromStorage() {
+    var allOrders = [];
+    for (var i = 0; i < localStorage.length; i++) {
+      var key = localStorage.key(i);
+      if (!key) continue;
+      var raw = localStorage.getItem(key);
+      if (!raw || raw.length < 5) continue;
+      if (raw.charAt(0) !== "[" && raw.charAt(0) !== "{") continue;
+
+      try {
+        var parsed = JSON.parse(raw);
+        var list = Array.isArray(parsed)
+          ? parsed
+          : (parsed && Array.isArray(parsed.orders)
+              ? parsed.orders
+              : (parsed && Array.isArray(parsed.items) ? parsed.items : null));
+
+        if (!list || !list.length) continue;
+
+        for (var j = 0; j < list.length; j++) {
+          var o = list[j];
+          if (!o || typeof o !== "object") continue;
+          var hasId = o.number !== undefined || o.num !== undefined || o.raqam !== undefined || o.id !== undefined;
+          var hasCustomerOrItems =
+            o.customer !== undefined ||
+            o.client !== undefined ||
+            o.mijoz !== undefined ||
+            Array.isArray(o.items) ||
+            Array.isArray(o.products) ||
+            Array.isArray(o.cart) ||
+            Array.isArray(o.lines);
+
+          if (hasId && hasCustomerOrItems) {
+            allOrders.push(o);
+          }
+        }
+      } catch (e) {}
+    }
+    return allOrders;
+  }
+
+  function findOrderByNumberAndCustomer(orderNum, customerName) {
+    var orders = extractOrdersFromStorage();
+    var targetNum = String(orderNum || "").trim();
+    var targetCust = String(customerName || "").trim().toLowerCase();
+
+    var exactMatch = null;
+    var numMatch = null;
+
+    for (var i = 0; i < orders.length; i++) {
+      var o = orders[i];
+      var oNum = String(o.number !== undefined ? o.number : (o.num !== undefined ? o.num : (o.raqam !== undefined ? o.raqam : (o.id || "")))).trim();
+      var oCust = String(o.customer || o.client || o.mijoz || o.customerName || "").trim().toLowerCase();
+
+      if (oNum && oNum === targetNum) {
+        if (!numMatch) numMatch = o;
+        if (targetCust && oCust === targetCust) {
+          exactMatch = o;
+          break;
+        }
+      }
+    }
+    return exactMatch || numMatch;
+  }
+
+  function normalizeItems(orderObj) {
+    if (!orderObj || typeof orderObj !== "object") return [];
+    var rawList =
+      (Array.isArray(orderObj.items) && orderObj.items) ||
+      (Array.isArray(orderObj.products) && orderObj.products) ||
+      (Array.isArray(orderObj.cart) && orderObj.cart) ||
+      (Array.isArray(orderObj.lines) && orderObj.lines) ||
+      (Array.isArray(orderObj.tovarlar) && orderObj.tovarlar) ||
+      [];
+
+    var result = [];
+    for (var i = 0; i < rawList.length; i++) {
+      var it = rawList[i];
+      if (!it || typeof it !== "object") continue;
+      var name = it.name || it.title || it.productName || it.nomi || it.tovar || ("Mahsulot #" + (i + 1));
+      var qty = num(it.qty !== undefined ? it.qty : (it.quantity !== undefined ? it.quantity : (it.count !== undefined ? it.count : (it.soni !== undefined ? it.soni : 1))));
+      if (qty <= 0) qty = 1;
+      var price = num(it.price !== undefined ? it.price : (it.narx !== undefined ? it.narx : (it.sellPrice !== undefined ? it.sellPrice : 0)));
+      var total = num(it.total !== undefined ? it.total : (it.sum !== undefined ? it.sum : (it.summa !== undefined ? it.summa : qty * price)));
+      if (price === 0 && total > 0 && qty > 0) {
+        price = total / qty;
+      }
+      result.push({
+        name: String(name),
+        qty: qty,
+        price: price,
+        total: total
+      });
+    }
+    return result;
+  }
+
+  function openOrderItemsModal(rowMeta) {
+    var old = document.getElementById(MODAL_ID);
+    if (old) old.remove();
+
+    var found = findOrderByNumberAndCustomer(rowMeta.number, rowMeta.customer);
+    var items = normalizeItems(found);
+
+    var orderNumber = (found && (found.number || found.num || found.raqam || found.id)) || rowMeta.number || "-";
+    var customerName = (found && (found.customer || found.client || found.mijoz || found.customerName)) || rowMeta.customer || "Noma'lum mijoz";
+    var dateStr = (found && (found.date || found.createdAt || found.sana || found.time)) || rowMeta.date || "-";
+    var orgStr = (found && (found.org || found.organization || found.tashkilot)) || rowMeta.org || "Uzun tumani ASIA TECH";
+    var statusStr = (found && (found.status || found.holat)) || rowMeta.status || "Yangi";
+
+    var calcTotal = 0;
+    for (var i = 0; i < items.length; i++) {
+      calcTotal += items[i].total;
+    }
+
+    var totalSum = found
+      ? num(found.total !== undefined ? found.total : (found.summa !== undefined ? found.summa : (found.amount !== undefined ? found.amount : calcTotal)))
+      : num(rowMeta.total);
+    if (totalSum === 0 && calcTotal > 0) totalSum = calcTotal;
+
+    var paidSum = found
+      ? num(found.paid !== undefined ? found.paid : (found.tolangan !== undefined ? found.tolangan : (found.paidAmount !== undefined ? found.paidAmount : 0)))
+      : num(rowMeta.paid);
+
+    var debtSum = Math.max(0, totalSum - paidSum);
+
+    var rowsHtml = "";
+    if (items.length > 0) {
+      for (var k = 0; k < items.length; k++) {
+        var item = items[k];
+        rowsHtml +=
+          "<tr style='border-bottom:1px solid #e2e8f0;'>" +
+          "<td style='padding:8px 10px;color:#475569;font-weight:700;'>" + (k + 1) + "</td>" +
+          "<td style='padding:8px 10px;color:#0f172a;font-weight:700;'>" + esc(item.name) + "</td>" +
+          "<td style='padding:8px 10px;text-align:center;color:#0f172a;font-weight:700;'>" + esc(item.qty) + "</td>" +
+          "<td style='padding:8px 10px;text-align:right;color:#334155;'>" + esc(fmtMoney(item.price)) + "</td>" +
+          "<td style='padding:8px 10px;text-align:right;color:#0284c7;font-weight:800;'>" + esc(fmtMoney(item.total)) + "</td>" +
+          "</tr>";
+      }
+    } else {
+      rowsHtml =
+        "<tr><td colspan='5' style='padding:18px;text-align:center;color:#64748b;font-size:12px;'>" +
+        "Ushbu buyurtma ichida mahsulot qatorlari saqlanmagan (summa: " + esc(fmtMoney(totalSum)) + ")." +
+        "</td></tr>";
+    }
+
+    var modal = document.createElement("div");
+    modal.id = MODAL_ID;
+    modal.style.cssText =
+      "position:fixed;inset:0;background:rgba(15,23,42,0.72);display:flex;align-items:center;" +
+      "justify-content:center;z-index:2147483647;padding:14px;font-family:\"Segoe UI\",Arial,sans-serif;";
+
+    modal.innerHTML =
+      "<div style='width:100%;max-width:680px;background:#ffffff;color:#0f172a;border-radius:12px;" +
+      "overflow:hidden;border:1px solid #cbd5e1;box-shadow:0 20px 50px rgba(15,23,42,0.38);'>" +
+      "<div style='padding:13px 16px;background:#0f172a;color:#ffffff;display:flex;justify-content:space-between;align-items:center;'>" +
+      "<div>" +
+      "<div style='font-size:15px;font-weight:800;'>Buyurtma № " + esc(orderNumber) + " — Olingan mahsulotlar tafsiloti</div>" +
+      "<div style='font-size:11px;color:#bae6fd;margin-top:2px;'>Mijoz: <b>" + esc(customerName) + "</b> | Sana: " + esc(dateStr) + " | Holat: " + esc(statusStr) + "</div>" +
+      "</div>" +
+      "<button type='button' id='at-od-close-top' style='background:none;border:none;color:#cbd5e1;font-size:22px;cursor:pointer;line-height:1;'>&times;</button>" +
+      "</div>" +
+      "<div style='padding:14px 16px;max-height:68vh;overflow-y:auto;'>" +
+      "<div style='display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;font-size:12px;'>" +
+      "<div style='flex:1;min-width:140px;padding:8px 10px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;'>" +
+      "<div style='font-size:10px;color:#64748b;font-weight:700;'>MIJOZ</div>" +
+      "<div style='font-size:13px;font-weight:800;color:#0f172a;margin-top:2px;'>" + esc(customerName) + "</div>" +
+      "</div>" +
+      "<div style='flex:1;min-width:140px;padding:8px 10px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;'>" +
+      "<div style='font-size:10px;color:#64748b;font-weight:700;'>TASHKILOT</div>" +
+      "<div style='font-size:12px;font-weight:700;color:#334155;margin-top:2px;'>" + esc(orgStr) + "</div>" +
+      "</div>" +
+      "<div style='flex:1;min-width:140px;padding:8px 10px;border-radius:8px;background:#f0f9ff;border:1px solid #bae6fd;'>" +
+      "<div style='font-size:10px;color:#0369a1;font-weight:700;'>MAHSULOTLAR SONI</div>" +
+      "<div style='font-size:13px;font-weight:800;color:#0284c7;margin-top:2px;'>" + items.length + " xil</div>" +
+      "</div>" +
+      "</div>" +
+      "<div style='border:1px solid #cbd5e1;border-radius:8px;overflow:hidden;'>" +
+      "<table style='width:100%;border-collapse:collapse;font-size:12px;'>" +
+      "<thead>" +
+      "<tr style='background:#f1f5f9;color:#334155;border-bottom:1px solid #cbd5e1;'>" +
+      "<th style='padding:8px 10px;text-align:left;width:36px;'>#</th>" +
+      "<th style='padding:8px 10px;text-align:left;'>Mahsulot nomi</th>" +
+      "<th style='padding:8px 10px;text-align:center;width:70px;'>Soni</th>" +
+      "<th style='padding:8px 10px;text-align:right;width:120px;'>Narxi</th>" +
+      "<th style='padding:8px 10px;text-align:right;width:130px;'>Jami summa</th>" +
+      "</tr>" +
+      "</thead>" +
+      "<tbody>" + rowsHtml + "</tbody>" +
+      "</table>" +
+      "</div>" +
+      "<div style='margin-top:12px;display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;font-size:12px;'>" +
+      "<div style='padding:8px 12px;border-radius:8px;background:#f8fafc;border:1px solid #cbd5e1;'>Jami: <b>" + esc(fmtMoney(totalSum)) + "</b></div>" +
+      "<div style='padding:8px 12px;border-radius:8px;background:#f0fdf4;border:1px solid #bbf7d0;color:#15803d;'>To'langan: <b>" + esc(fmtMoney(paidSum)) + "</b></div>" +
+      "<div style='padding:8px 12px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;'>Qoldiq qarz: <b>" + esc(fmtMoney(debtSum)) + "</b></div>" +
+      "</div>" +
+      "</div>" +
+      "<div style='padding:10px 16px;background:#f8fafc;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;'>" +
+      "<button type='button' id='at-od-print' style='padding:7px 13px;border:none;border-radius:7px;background:#0284c7;color:#ffffff;font-size:12px;font-weight:700;cursor:pointer;'>Tafsilotni chop etish</button>" +
+      "<button type='button' id='at-od-close-btn' style='padding:7px 14px;border:1px solid #cbd5e1;border-radius:7px;background:#ffffff;color:#0f172a;font-size:12px;font-weight:700;cursor:pointer;'>Yopish</button>" +
+      "</div>" +
+      "</div>";
+
+    document.body.appendChild(modal);
+
+    function closeM() {
+      if (modal && modal.parentNode) modal.parentNode.removeChild(modal);
+    }
+
+    document.getElementById("at-od-close-top").onclick = closeM;
+    document.getElementById("at-od-close-btn").onclick = closeM;
+    modal.addEventListener("click", function (ev) {
+      if (ev.target === modal) closeM();
+    });
+
+    document.getElementById("at-od-print").onclick = function () {
+      var w = window.open("", "_blank", "width=420,height=560");
+      if (!w) return;
+      var printItems = "";
+      for (var p = 0; p < items.length; p++) {
+        printItems +=
+          "<div style='display:flex;justify-content:space-between;border-bottom:1px dashed #ccc;padding:4px 0;font-size:11px;'>" +
+          "<span>" + (p + 1) + ". " + esc(items[p].name) + " (" + esc(items[p].qty) + " x " + esc(fmtMoney(items[p].price)) + ")</span>" +
+          "<b>" + esc(fmtMoney(items[p].total)) + "</b>" +
+          "</div>";
+      }
+      w.document.open();
+      w.document.write(
+        "<!DOCTYPE html><html><head><title>Buyurtma #" + esc(orderNumber) + "</title>" +
+        "<style>body{width:72mm;margin:0 auto;padding:8px;font-family:\"Segoe UI\",Arial,sans-serif;color:#000;}@page{size:80mm auto;margin:0;}</style></head><body>" +
+        "<div style='text-align:center;font-weight:800;font-size:14px;'>ASIATECH</div>" +
+        "<div style='text-align:center;font-size:11px;margin-bottom:6px;'>Buyurtma № " + esc(orderNumber) + " | " + esc(dateStr) + "</div>" +
+        "<div style='font-size:12px;margin-bottom:6px;'>Mijoz: <b>" + esc(customerName) + "</b></div>" +
+        printItems +
+        "<div style='margin-top:8px;font-size:12px;'>Jami: <b>" + esc(fmtMoney(totalSum)) + "</b></div>" +
+        "<div style='font-size:12px;'>To'langan: <b>" + esc(fmtMoney(paidSum)) + "</b></div>" +
+        "<div style='font-size:12px;'>Qarz: <b>" + esc(fmtMoney(debtSum)) + "</b></div>" +
+        "</body></html>"
+      );
+      w.document.close();
+      w.focus();
+      setTimeout(function () {
+        w.print();
+        w.close();
+      }, 250);
+    };
+  }
+
+  function bindOrderTableClicks() {
+    var tables = document.querySelectorAll("table");
+    for (var t = 0; t < tables.length; t++) {
+      var tbl = tables[t];
+      var headText = (tbl.querySelector("thead") ? tbl.querySelector("thead").textContent : "").toLowerCase();
+      if (headText.indexOf("raqam") === -1 || headText.indexOf("mijoz") === -1) continue;
+
+      var rows = tbl.querySelectorAll("tbody tr");
+      for (var r = 0; r < rows.length; r++) {
+        var tr = rows[r];
+        if (tr.dataset.atOrderDetailBound === "1") continue;
+        tr.dataset.atOrderDetailBound = "1";
+        tr.style.cursor = "pointer";
+
+        tr.addEventListener("click", function (ev) {
+          var target = ev.target;
+          if (!target) return;
+          if (
+            target.tagName === "INPUT" ||
+            target.tagName === "BUTTON" ||
+            target.tagName === "SELECT" ||
+            (target.closest && (target.closest("button") || target.closest("input") || target.closest("select")))
+          ) {
+            return;
+          }
+
+          var cells = this.querySelectorAll("td");
+          if (cells.length < 4) return;
+
+          var rowMeta = {
+            number: (cells[1] ? cells[1].textContent : "").trim(),
+            date: (cells[2] ? cells[2].textContent : "").trim(),
+            customer: (cells[3] ? cells[3].textContent : "").trim(),
+            org: (cells[4] ? cells[4].textContent : "").trim(),
+            total: (cells[5] ? cells[5].textContent : "").trim(),
+            paid: (cells[6] ? cells[6].textContent : "").trim(),
+            status: (cells[7] ? cells[7].textContent : "").trim()
+          };
+
+          if (!rowMeta.number && !rowMeta.customer) return;
+          openOrderItemsModal(rowMeta);
+        });
+      }
+    }
+  }
+
+  if (document.body) {
+    bindOrderTableClicks();
+  } else {
+    document.addEventListener("DOMContentLoaded", bindOrderTableClicks);
+  }
+  setInterval(bindOrderTableClicks, 1000);
+})();
 
   </script>
 </body>
