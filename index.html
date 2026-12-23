@@ -17582,6 +17582,342 @@
   else document.addEventListener("DOMContentLoaded", replaceMijozlarWithSavatInTopMenu);
   setInterval(replaceMijozlarWithSavatInTopMenu, 1000);
 })();
+(function () {
+  if (window.__asiatechBazaHydratorReady) return;
+  window.__asiatechBazaHydratorReady = true;
+
+  var BAZA_MODAL_ID = "asiatech-baza-explorer-modal";
+  var BAZA_BTN_ID = "asiatech-baza-open-btn";
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function toNum(v) {
+    if (typeof v === "number") return isFinite(v) ? v : 0;
+    var s = String(v || "")
+      .replace(/so'm/gi, "")
+      .replace(/\s+/g, "")
+      .replace(/,/g, ".")
+      .replace(/[^\d.-]/g, "");
+    var n = parseFloat(s);
+    return isFinite(n) ? n : 0;
+  }
+
+  function fmtSum(n) {
+    var val = Math.round(toNum(n));
+    return String(val).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function collectBazaRecords() {
+    var keys = [];
+    var orders = [];
+    var seenOrderSig = {};
+
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (!k) continue;
+      var raw = localStorage.getItem(k);
+      if (!raw || raw.length < 3) continue;
+
+      var parsed = null;
+      if (raw.charAt(0) === "[" || raw.charAt(0) === "{") {
+        try {
+          parsed = JSON.parse(raw);
+        } catch (e) {
+          parsed = null;
+        }
+      }
+
+      var arr = [];
+      if (Array.isArray(parsed)) {
+        arr = parsed;
+      } else if (parsed && typeof parsed === "object") {
+        var candidates = [parsed.orders, parsed.items, parsed.buyurtmalar, parsed.sales, parsed.data];
+        for (var c = 0; c < candidates.length; c++) {
+          if (Array.isArray(candidates[c]) && candidates[c].length) {
+            arr = candidates[c];
+            break;
+          }
+        }
+      }
+
+      keys.push({ key: k, count: arr.length, bytes: raw.length });
+
+      for (var j = 0; j < arr.length; j++) {
+        var o = arr[j];
+        if (!o || typeof o !== "object") continue;
+        var hasOrderShape =
+          o.customer !== undefined ||
+          o.client !== undefined ||
+          o.mijoz !== undefined ||
+          o.number !== undefined ||
+          o.num !== undefined ||
+          o.raqam !== undefined ||
+          Array.isArray(o.items) ||
+          Array.isArray(o.products) ||
+          Array.isArray(o.tovarlar);
+
+        if (!hasOrderShape) continue;
+        var sig = String(o.id || o.number || o.num || o.raqam || "") + "|" +
+          String(o.date || o.createdAt || o.sana || "") + "|" +
+          String(o.customer || o.client || o.mijoz || "");
+        if (seenOrderSig[sig]) continue;
+        seenOrderSig[sig] = true;
+        orders.push({ key: k, order: o });
+      }
+    }
+
+    return { keys: keys, orders: orders };
+  }
+
+  function extractOrderItems(o) {
+    if (!o || typeof o !== "object") return [];
+    var rawList =
+      (Array.isArray(o.items) && o.items) ||
+      (Array.isArray(o.products) && o.products) ||
+      (Array.isArray(o.tovarlar) && o.tovarlar) ||
+      (Array.isArray(o.cart) && o.cart) ||
+      (Array.isArray(o.lines) && o.lines) ||
+      [];
+
+    var out = [];
+    for (var i = 0; i < rawList.length; i++) {
+      var it = rawList[i];
+      if (!it || typeof it !== "object") continue;
+      var name = String(
+        it.name || it.title || it.productName || it.nomi || it.tovar || it.label || ""
+      ).trim();
+      var qty = Math.max(1, toNum(it.qty !== undefined ? it.qty : (it.quantity !== undefined ? it.quantity : (it.soni !== undefined ? it.soni : (it.count !== undefined ? it.count : 1)))));
+      var price = Math.max(0, toNum(it.price !== undefined ? it.price : (it.narx !== undefined ? it.narx : (it.sellPrice !== undefined ? it.sellPrice : 0))));
+      var total = toNum(it.total !== undefined ? it.total : (it.summa !== undefined ? it.summa : (it.sum !== undefined ? it.sum : (qty * price))));
+      if (!price && total && qty) price = total / qty;
+      if (name) {
+        out.push({ name: name, qty: qty, price: price, total: total || (qty * price) });
+      }
+    }
+    return out;
+  }
+
+  function matchOrderForCard(cardText, records) {
+    var normText = String(cardText || "").replace(/\s+/g, " ").trim().toLowerCase();
+    var dateMatch = normText.match(/\d{2}\.\d{2}\.\d{4}\s+\d{2}:\d{2}/);
+    var phoneMatch = normText.match(/\+?\d{9,13}/);
+    var numMatch = normText.match(/№\s*([0-9a-zA-Z_-]+)/);
+    var targetNum = numMatch ? numMatch[1].toLowerCase() : "";
+    var targetDate = dateMatch ? dateMatch[0] : "";
+    var targetPhone = phoneMatch ? phoneMatch[0].replace(/\D/g, "") : "";
+
+    var best = null;
+    var bestScore = 0;
+
+    for (var i = 0; i < records.length; i++) {
+      var o = records[i].order;
+      var score = 0;
+      var oNum = String(o.number || o.num || o.raqam || o.id || "").trim().toLowerCase();
+      var oCust = String(o.customer || o.client || o.mijoz || o.customerName || "").trim().toLowerCase();
+      var oDate = String(o.date || o.createdAt || o.sana || "").trim().toLowerCase();
+      var oPhone = String(o.phone || o.tel || "").replace(/\D/g, "");
+
+      if (targetNum && oNum && targetNum === oNum) score += 6;
+      if (targetDate && oDate && oDate.indexOf(targetDate) !== -1) score += 5;
+      if (targetPhone && oPhone && oPhone.indexOf(targetPhone.slice(-9)) !== -1) score += 4;
+      if (oCust && oCust.length > 2 && normText.indexOf(oCust) !== -1) score += 3;
+
+      var items = extractOrderItems(o);
+      if (items.length > 0) score += 2;
+
+      if (score > bestScore) {
+        bestScore = score;
+        best = o;
+      }
+    }
+
+    return bestScore >= 3 ? best : null;
+  }
+
+  function hydrateOrderCards() {
+    var baza = collectBazaRecords();
+    if (!baza.orders.length) return;
+
+    var blocks = document.querySelectorAll("div, section, article");
+    for (var i = 0; i < blocks.length; i++) {
+      var el = blocks[i];
+      if (!el || el.children.length === 0) continue;
+      var txt = el.textContent || "";
+      if (txt.indexOf("Olgan mahsuloti") === -1 || txt.indexOf("Summa:") === -1) continue;
+      if (txt.length > 1400) continue;
+
+      var tbl = el.querySelector("table");
+      if (!tbl) continue;
+
+      var matched = matchOrderForCard(txt, baza.orders);
+      if (!matched) continue;
+
+      var items = extractOrderItems(matched);
+      if (!items.length) continue;
+
+      var orderNum = String(matched.number || matched.num || matched.raqam || matched.id || "").trim();
+      if (orderNum) {
+        var badges = el.querySelectorAll("span, div, b, a");
+        for (var b = 0; b < badges.length; b++) {
+          var bt = (badges[b].textContent || "").trim();
+          if (bt === "№—" || bt === "№") {
+            badges[b].textContent = "№ " + orderNum;
+          }
+        }
+      }
+
+      var calcTotal = 0;
+      var tbodyHtml = "";
+      for (var k = 0; k < items.length; k++) {
+        var it = items[k];
+        calcTotal += it.total;
+        tbodyHtml +=
+          "<tr>" +
+          "<td style='padding:6px 8px;font-weight:700;color:#0f172a;'>" + esc(it.name) + "</td>" +
+          "<td style='padding:6px 8px;text-align:right;'>" + esc(it.qty) + " dona</td>" +
+          "<td style='padding:6px 8px;text-align:right;'>" + esc(fmtSum(it.price)) + "</td>" +
+          "<td style='padding:6px 8px;text-align:right;font-weight:800;color:#0284c7;'>" + esc(fmtSum(it.total)) + "</td>" +
+          "</tr>";
+      }
+
+      var tbody = tbl.querySelector("tbody");
+      if (tbody && tbl.dataset.atHydrated !== JSON.stringify(items)) {
+        tbl.dataset.atHydrated = JSON.stringify(items);
+        tbody.innerHTML = tbodyHtml;
+      }
+
+      var totalSum = toNum(matched.total || matched.summa || matched.amount || calcTotal) || calcTotal;
+      var paidSum = toNum(matched.paid || matched.tolangan || matched.paidAmount || 0);
+      var allEls = el.querySelectorAll("span, div, b, p");
+      for (var s = 0; s < allEls.length; s++) {
+        var sEl = allEls[s];
+        if (sEl.children.length > 0) continue;
+        var st = (sEl.textContent || "").trim();
+        if (st.indexOf("Summa: 0 so'm") !== -1 && st.indexOf("To'langan: 0 so'm") !== -1) {
+          sEl.textContent = "Summa: " + fmtSum(totalSum) + " | To'langan: " + fmtSum(paidSum);
+        }
+      }
+    }
+  }
+
+  function openAsiatechBazaModal() {
+    var old = document.getElementById(BAZA_MODAL_ID);
+    if (old) old.remove();
+
+    var baza = collectBazaRecords();
+
+    var keysHtml = "";
+    for (var k = 0; k < baza.keys.length; k++) {
+      var item = baza.keys[k];
+      keysHtml +=
+        "<span style='display:inline-block;padding:3px 8px;margin:2px;border-radius:999px;background:#e2e8f0;color:#0f172a;font-size:11px;font-weight:700;'>" +
+        esc(item.key) + " (" + item.count + ")</span>";
+    }
+
+    var ordersHtml = "";
+    for (var i = 0; i < baza.orders.length; i++) {
+      var rec = baza.orders[i];
+      var o = rec.order;
+      var cust = String(o.customer || o.client || o.mijoz || "Yangi xaridor");
+      var num = String(o.number || o.num || o.raqam || o.id || "-");
+      var dateStr = String(o.date || o.createdAt || o.sana || "");
+      var items = extractOrderItems(o);
+
+      var names = [];
+      var calcSum = 0;
+      for (var p = 0; p < items.length; p++) {
+        names.push(items[p].name + " x" + items[p].qty);
+        calcSum += items[p].total;
+      }
+      var sumVal = toNum(o.total || o.summa || calcSum) || calcSum;
+
+      ordersHtml +=
+        "<div style='border:1px solid #cbd5e1;border-radius:8px;padding:9px 12px;background:#ffffff;display:flex;flex-direction:column;gap:4px;'>" +
+        "<div style='display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;'>" +
+        "<b style='font-size:12px;color:#0f172a;'>№ " + esc(num) + " — " + esc(cust) + "</b>" +
+        "<span style='font-size:11px;color:#0284c7;font-weight:700;'>" + esc(fmtSum(sumVal)) + " | " + esc(dateStr) + "</span>" +
+        "</div>" +
+        "<div style='font-size:11px;color:#334155;'><b>Mahsulotlar:</b> " +
+        esc(names.length ? names.join(", ") : "Bazada mahsulot nomi yo'q") + "</div>" +
+        "<div style='font-size:10px;color:#64748b;'>Baza kaliti: " + esc(rec.key) + "</div>" +
+        "</div>";
+    }
+
+    var modal = document.createElement("div");
+    modal.id = BAZA_MODAL_ID;
+    modal.style.cssText =
+      "position:fixed;inset:0;background:rgba(15,23,42,0.72);display:flex;align-items:center;" +
+      "justify-content:center;z-index:2147483647;padding:14px;font-family:\"Segoe UI\",Arial,sans-serif;";
+
+    modal.innerHTML =
+      "<div style='width:100%;max-width:920px;background:#f8fafc;color:#0f172a;border-radius:12px;" +
+      "overflow:hidden;border:1px solid #cbd5e1;box-shadow:0 22px 54px rgba(0,0,0,0.4);display:flex;flex-direction:column;max-height:92vh;'>" +
+      "<div style='padding:12px 16px;background:#0f172a;color:#ffffff;display:flex;justify-content:space-between;align-items:center;'>" +
+      "<div>" +
+      "<div style='font-size:15px;font-weight:800;'>Asiatech baza — Buyurtmalar va mahsulotlar</div>" +
+      "<div style='font-size:11px;color:#bae6fd;'>Jami topilgan buyurtmalar: " + baza.orders.length + " ta</div>" +
+      "</div>" +
+      "<button type='button' id='at-baza-x' style='background:none;border:none;color:#cbd5e1;font-size:22px;cursor:pointer;'>&times;</button>" +
+      "</div>" +
+      "<div style='padding:12px 16px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;'>" +
+      "<div style='background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;'>" +
+      "<div style='font-size:11px;font-weight:700;color:#475569;margin-bottom:4px;'>localStorage kalitlari:</div>" +
+      (keysHtml || "<span style='font-size:11px;color:#64748b;'>Kalit topilmadi</span>") +
+      "</div>" +
+      "<div style='display:flex;flex-direction:column;gap:7px;'>" +
+      (ordersHtml || "<div style='padding:16px;text-align:center;color:#64748b;'>Buyurtma yozuvlari topilmadi.</div>") +
+      "</div>" +
+      "</div>" +
+      "<div style='padding:10px 16px;background:#ffffff;border-top:1px solid #e2e8f0;text-align:right;'>" +
+      "<button type='button' id='at-baza-close' style='padding:7px 14px;border:1px solid #cbd5e1;border-radius:7px;background:#f8fafc;color:#0f172a;font-size:12px;font-weight:700;cursor:pointer;'>Yopish</button>" +
+      "</div>" +
+      "</div>";
+
+    document.body.appendChild(modal);
+
+    function closeM() {
+      if (modal && modal.parentNode) modal.parentNode.removeChild(modal);
+    }
+    document.getElementById("at-baza-x").onclick = closeM;
+    document.getElementById("at-baza-close").onclick = closeM;
+    modal.addEventListener("click", function (ev) {
+      if (ev.target === modal) closeM();
+    });
+  }
+
+  function ensureBazaButton() {
+    if (document.getElementById(BAZA_BTN_ID)) return;
+    var btn = document.createElement("button");
+    btn.id = BAZA_BTN_ID;
+    btn.type = "button";
+    btn.textContent = "Asiatech baza";
+    btn.style.cssText =
+      "position:fixed;bottom:14px;left:118px;z-index:2147483645;padding:8px 12px;" +
+      "border-radius:8px;border:1px solid #0284c7;background:#0369a1;color:#ffffff;" +
+      "font-size:12px;font-weight:800;cursor:pointer;box-shadow:0 6px 18px rgba(15,23,42,0.25);" +
+      "font-family:\"Segoe UI\",Arial,sans-serif;";
+    btn.onclick = openAsiatechBazaModal;
+    document.body.appendChild(btn);
+  }
+
+  window.asiatechOpenBaza = openAsiatechBazaModal;
+
+  function boot() {
+    ensureBazaButton();
+    hydrateOrderCards();
+  }
+
+  if (document.body) boot();
+  else document.addEventListener("DOMContentLoaded", boot);
+
+  setInterval(boot, 1500);
+})();
 
   </script>
 </body>
