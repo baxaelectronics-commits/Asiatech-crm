@@ -18691,6 +18691,60 @@
   else document.addEventListener("DOMContentLoaded", applyTopPanelTheme);
   setInterval(applyTopPanelTheme, 1200);
 })();
+(function () {
+  if (window.__asiatechTopPanelStyleReady) return;
+  window.__asiatechTopPanelStyleReady = true;
+
+  var STYLE_ID = "asiatech-top-panel-theme-v1";
+
+  function applyTopPanelTheme() {
+    if (!document.getElementById(STYLE_ID)) {
+      var st = document.createElement("style");
+      st.id = STYLE_ID;
+      st.textContent =
+        "header, nav, .topbar, .top-bar, .navbar, .nav-bar, [class*=\"top-nav\"], [class*=\"header-bar\"] {" +
+        "min-height: 54px !important;" +
+        "padding-top: 6px !important;" +
+        "padding-bottom: 6px !important;" +
+        "background: linear-gradient(90deg, #0f172a 0%, #1e3a8a 55%, #0369a1 100%) !important;" +
+        "border-bottom: 2px solid #38bdf8 !important;" +
+        "}" +
+        "header a, header button, nav a, nav button, .topbar a, .topbar button, .navbar a, .navbar button {" +
+        "font-size: 13.5px !important;" +
+        "font-weight: 700 !important;" +
+        "padding: 7px 12px !important;" +
+        "line-height: 1.25 !important;" +
+        "}";
+      (document.head || document.documentElement).appendChild(st);
+    }
+
+    var all = document.querySelectorAll("header, nav, div");
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (!el || el.offsetHeight < 28 || el.offsetHeight > 85) continue;
+      var rect = el.getBoundingClientRect();
+      if (rect.top >= 0 && rect.top <= 12 && rect.width > window.innerWidth * 0.7) {
+        var txt = el.textContent || "";
+        if (txt.indexOf("Sotuvlar") !== -1 && txt.indexOf("Tovarlar") !== -1) {
+          el.style.setProperty("background", "linear-gradient(90deg, #0f172a 0%, #1e3a8a 55%, #0369a1 100%)", "important");
+          el.style.setProperty("min-height", "54px", "important");
+          el.style.setProperty("padding", "6px 10px", "important");
+          el.style.setProperty("border-bottom", "2px solid #38bdf8", "important");
+          var items = el.querySelectorAll("a, button");
+          for (var j = 0; j < items.length; j++) {
+            items[j].style.setProperty("font-size", "13.5px", "important");
+            items[j].style.setProperty("font-weight", "700", "important");
+            items[j].style.setProperty("padding", "7px 12px", "important");
+          }
+        }
+      }
+    }
+  }
+
+  if (document.body) applyTopPanelTheme();
+  else document.addEventListener("DOMContentLoaded", applyTopPanelTheme);
+  setInterval(applyTopPanelTheme, 1200);
+})();
 
   </script>
 </body>
