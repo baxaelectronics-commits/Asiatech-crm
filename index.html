@@ -20568,6 +20568,430 @@
   else document.addEventListener("DOMContentLoaded", tick);
   setInterval(tick, 1500);
 })();
+(function () {
+  if (window.__asiatechSequentialDebtPaymentReady) return;
+  window.__asiatechSequentialDebtPaymentReady = true;
+
+  var PAYMENTS_LOG_KEY = "asiatech_debt_sequential_payments_v1";
+  var DATE_MAP_KEY = "asiatech_debt_entry_dates_v1";
+  var MODAL_ID = "asiatech-seq-debt-pay-modal";
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function toNum(v) {
+    if (typeof v === "number") return isFinite(v) ? v : 0;
+    var s = String(v || "")
+      .replace(/so'm/gi, "")
+      .replace(/\s+/g, "")
+      .replace(/,/g, ".")
+      .replace(/[^\d.-]/g, "");
+    var n = parseFloat(s);
+    return isFinite(n) ? n : 0;
+  }
+
+  function fmtSum(n) {
+    var val = Math.round(toNum(n));
+    return String(val).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function pad2(x) {
+    return x < 10 ? "0" + x : String(x);
+  }
+
+  function nowDateTimeStr() {
+    var d = new Date();
+    return (
+      pad2(d.getDate()) + "." + pad2(d.getMonth() + 1) + "." + d.getFullYear() +
+      " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes())
+    );
+  }
+
+  function parseDateToTs(dtStr) {
+    var m = String(dtStr || "").match(/(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{2}):(\d{2}))?/);
+    if (!m) return 0;
+    var day = parseInt(m[1], 10);
+    var mon = parseInt(m[2], 10) - 1;
+    var yr = parseInt(m[3], 10);
+    var hr = m[4] ? parseInt(m[4], 10) : 0;
+    var mn = m[5] ? parseInt(m[5], 10) : 0;
+    return new Date(yr, mon, day, hr, mn).getTime();
+  }
+
+  function loadDateMap() {
+    try {
+      var obj = JSON.parse(localStorage.getItem(DATE_MAP_KEY) || "{}");
+      return obj && typeof obj === "object" ? obj : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveDateMap(map) {
+    try {
+      localStorage.setItem(DATE_MAP_KEY, JSON.stringify(map || {}));
+    } catch (e) {}
+  }
+
+  function loadPaymentsLog() {
+    try {
+      var arr = JSON.parse(localStorage.getItem(PAYMENTS_LOG_KEY) || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function savePaymentsLog(list) {
+    try {
+      localStorage.setItem(PAYMENTS_LOG_KEY, JSON.stringify(list || []));
+    } catch (e) {}
+  }
+
+  function findOrdersStorageKey() {
+    var bestKey = null;
+    var bestLen = -1;
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (!k || k.indexOf("backup") !== -1) continue;
+      var low = k.toLowerCase();
+      if (low.indexOf("order") === -1 && low.indexOf("buyurtma") === -1) continue;
+      try {
+        var parsed = JSON.parse(localStorage.getItem(k) || "null");
+        if (Array.isArray(parsed) && parsed.length > bestLen) {
+          bestLen = parsed.length;
+          bestKey = k;
+        }
+      } catch (e) {}
+    }
+    return bestKey;
+  }
+
+  function loadOrdersFromStorage() {
+    var key = findOrdersStorageKey();
+    if (!key) return [];
+    try {
+      var arr = JSON.parse(localStorage.getItem(key) || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveOrdersToStorage(list) {
+    var key = findOrdersStorageKey();
+    if (!key) return;
+    try {
+      localStorage.setItem(key, JSON.stringify(list || []));
+    } catch (e) {}
+  }
+
+  function buildSequentialDebtsForCustomer(customerName, fallbackReasonText) {
+    var custLow = String(customerName || "").trim().toLowerCase();
+    var orders = loadOrdersFromStorage();
+    var dateMap = loadDateMap();
+    var items = [];
+    var seenNums = {};
+
+    for (var i = 0; i < orders.length; i++) {
+      var o = orders[i];
+      if (!o || typeof o !== "object") continue;
+      var oCust = String(o.customer || o.client || o.mijoz || "").trim().toLowerCase();
+      if (!oCust || (oCust !== custLow && oCust.indexOf(custLow) === -1 && custLow.indexOf(oCust) === -1)) {
+        continue;
+      }
+      var num = String(o.number || o.num || o.raqam || o.id || (i + 1)).replace(/[^\d]/g, "");
+      var total = toNum(o.total || o.summa || 0);
+      var paid = toNum(o.paid || o.tolangan || 0);
+      var debt = Math.max(0, total - paid);
+      var dt = String(o.date || o.createdAt || o.sana || dateMap[num] || nowDateTimeStr()).trim();
+      if (num && !dateMap[num]) {
+        dateMap[num] = dt;
+      }
+      seenNums[num] = true;
+      items.push({
+        number: num,
+        date: dt,
+        ts: parseDateToTs(dt),
+        total: total,
+        paid: paid,
+        debt: debt,
+        sourceIndex: i
+      });
+    }
+
+    if (fallbackReasonText) {
+      var parts = String(fallbackReasonText).split("|");
+      for (var p = 0; p < parts.length; p++) {
+        var part = parts[p].trim();
+        var mNum = part.match(/#(\d+)/);
+        var mDebt = part.match(/qoldiq:\s*([0-9\s.,]+)/i);
+        var mDt = part.match(/(\d{2}\.\d{2}\.\d{4}(?:\s+\d{2}:\d{2})?)/);
+        if (mNum && mNum[1] && !seenNums[mNum[1]]) {
+          var nStr = mNum[1];
+          var dVal = mDebt ? toNum(mDebt[1]) : 0;
+          var dtStr = (mDt && mDt[1]) || dateMap[nStr] || nowDateTimeStr();
+          if (!dateMap[nStr]) dateMap[nStr] = dtStr;
+          items.push({
+            number: nStr,
+            date: dtStr,
+            ts: parseDateToTs(dtStr),
+            total: dVal,
+            paid: 0,
+            debt: dVal,
+            sourceIndex: -1
+          });
+        }
+      }
+    }
+
+    saveDateMap(dateMap);
+
+    items.sort(function (a, b) {
+      if (a.ts !== b.ts) return a.ts - b.ts;
+      return parseInt(a.number || "0", 10) - parseInt(b.number || "0", 10);
+    });
+
+    return items;
+  }
+
+  function applySequentialPayment(customerName, payAmount, payDateStr, fallbackReasonText) {
+    var remaining = Math.max(0, toNum(payAmount));
+    if (!remaining) return [];
+
+    var debts = buildSequentialDebtsForCustomer(customerName, fallbackReasonText);
+    var orders = loadOrdersFromStorage();
+    var log = loadPaymentsLog();
+    var applied = [];
+
+    for (var i = 0; i < debts.length; i++) {
+      if (remaining <= 0) break;
+      var d = debts[i];
+      if (d.debt <= 0) continue;
+
+      var payHere = Math.min(d.debt, remaining);
+      remaining -= payHere;
+      d.paid += payHere;
+      d.debt = Math.max(0, d.debt - payHere);
+
+      if (d.sourceIndex >= 0 && orders[d.sourceIndex]) {
+        var ord = orders[d.sourceIndex];
+        var curPaid = toNum(ord.paid || ord.tolangan || 0);
+        var curTot = toNum(ord.total || ord.summa || d.total);
+        var nextPaid = Math.min(curTot, curPaid + payHere);
+        ord.paid = nextPaid;
+        ord.tolangan = nextPaid;
+        if (nextPaid >= curTot && curTot > 0) ord.status = "To'langan";
+        else if (nextPaid > 0) ord.status = "Qisman to'langan";
+      }
+
+      var entry = {
+        id: "pay_" + Date.now() + "_" + i,
+        customer: customerName,
+        orderNumber: d.number,
+        orderDate: d.date,
+        paidAt: payDateStr,
+        amount: payHere,
+        remainingAfter: d.debt
+      };
+      log.unshift(entry);
+      applied.push(entry);
+    }
+
+    saveOrdersToStorage(orders);
+    savePaymentsLog(log);
+    return applied;
+  }
+
+  function openSequentialDebtModal(customerName, fallbackReasonText, onAfterPay) {
+    var old = document.getElementById(MODAL_ID);
+    if (old) old.remove();
+
+    var debts = buildSequentialDebtsForCustomer(customerName, fallbackReasonText);
+    var totalDebt = 0;
+    for (var i = 0; i < debts.length; i++) totalDebt += debts[i].debt;
+
+    var rowsHtml = "";
+    if (!debts.length) {
+      rowsHtml =
+        "<tr><td colspan='6' style='padding:14px;text-align:center;color:#64748b;'>Bu mijoz bo'yicha qarz yozuvlari topilmadi.</td></tr>";
+    } else {
+      for (var j = 0; j < debts.length; j++) {
+        var it = debts[j];
+        var badge =
+          it.debt <= 0
+            ? "<span style='padding:2px 7px;border-radius:999px;background:#dcfce7;color:#15803d;font-size:10px;font-weight:800;'>YOPILGAN</span>"
+            : "<span style='padding:2px 7px;border-radius:999px;background:#fee2e2;color:#b91c1c;font-size:10px;font-weight:800;'>QARZ</span>";
+        rowsHtml +=
+          "<tr style='border-bottom:1px solid #e2e8f0;background:" + (it.debt > 0 ? "#ffffff" : "#f8fafc") + ";'>" +
+          "<td style='padding:7px 9px;font-weight:800;color:#475569;'>" + (j + 1) + "</td>" +
+          "<td style='padding:7px 9px;font-weight:800;color:#0f172a;'>#" + esc(it.number) + "</td>" +
+          "<td style='padding:7px 9px;font-weight:700;color:#0369a1;'>" + esc(it.date) + "</td>" +
+          "<td style='padding:7px 9px;text-align:right;'>" + esc(fmtSum(it.total)) + "</td>" +
+          "<td style='padding:7px 9px;text-align:right;font-weight:800;color:" + (it.debt > 0 ? "#b91c1c" : "#15803d") + ";'>" + esc(fmtSum(it.debt)) + "</td>" +
+          "<td style='padding:7px 9px;text-align:center;'>" + badge + "</td>" +
+          "</tr>";
+      }
+    }
+
+    var allLogs = loadPaymentsLog().filter(function (x) {
+      return String(x.customer || "").toLowerCase() === String(customerName || "").toLowerCase();
+    });
+    var logHtml = "";
+    for (var l = 0; l < Math.min(8, allLogs.length); l++) {
+      var lg = allLogs[l];
+      logHtml +=
+        "<div style='font-size:11px;padding:5px 8px;border-bottom:1px dashed #cbd5e1;display:flex;justify-content:space-between;gap:8px;'>" +
+        "<span><b>" + esc(lg.paidAt) + "</b> — Buyurtma <b>#" + esc(lg.orderNumber) + "</b> (" + esc(lg.orderDate) + ")</span>" +
+        "<b style='color:#15803d;'>+" + esc(fmtSum(lg.amount)) + "</b>" +
+        "</div>";
+    }
+
+    var modal = document.createElement("div");
+    modal.id = MODAL_ID;
+    modal.style.cssText =
+      "position:fixed;inset:0;background:rgba(15,23,42,0.72);display:flex;align-items:center;" +
+      "justify-content:center;z-index:2147483647;padding:14px;font-family:\"Segoe UI\",Arial,sans-serif;";
+
+    modal.innerHTML =
+      "<div style='width:100%;max-width:780px;background:#ffffff;color:#0f172a;border-radius:12px;" +
+      "overflow:hidden;border:1px solid #cbd5e1;box-shadow:0 22px 54px rgba(0,0,0,0.4);display:flex;flex-direction:column;max-height:92vh;'>" +
+      "<div style='padding:12px 16px;background:linear-gradient(90deg,#0f172a,#1e3a8a);color:#ffffff;display:flex;justify-content:space-between;align-items:center;'>" +
+      "<div>" +
+      "<div style='font-size:15px;font-weight:800;'>" + esc(customerName) + " — Ketma-ket qarzlar va to'lov</div>" +
+      "<div style='font-size:11px;color:#bae6fd;'>Qarzlar sana va vaqt tartibida (eng eskisidan boshlab) to'lanadi</div>" +
+      "</div>" +
+      "<button type='button' id='at-sq-x' style='background:none;border:none;color:#ffffff;font-size:22px;cursor:pointer;'>&times;</button>" +
+      "</div>" +
+      "<div style='padding:14px 16px;overflow-y:auto;display:flex;flex-direction:column;gap:12px;'>" +
+      "<div style='border:1px solid #cbd5e1;border-radius:8px;overflow:hidden;'>" +
+      "<table style='width:100%;border-collapse:collapse;font-size:12px;'>" +
+      "<thead><tr style='background:#f1f5f9;color:#334155;border-bottom:1px solid #cbd5e1;'>" +
+      "<th style='padding:7px 9px;text-align:left;'>Navbat</th>" +
+      "<th style='padding:7px 9px;text-align:left;'>Buyurtma</th>" +
+      "<th style='padding:7px 9px;text-align:left;'>Kirim sana va vaqti</th>" +
+      "<th style='padding:7px 9px;text-align:right;'>Jami</th>" +
+      "<th style='padding:7px 9px;text-align:right;'>Qoldiq qarz</th>" +
+      "<th style='padding:7px 9px;text-align:center;'>Holat</th>" +
+      "</tr></thead><tbody>" + rowsHtml + "</tbody></table>" +
+      "</div>" +
+      "<div style='background:#f0fdf4;border:1px solid #86efac;border-radius:9px;padding:11px;display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;'>" +
+      "<div style='flex:1;min-width:160px;'>" +
+      "<label style='display:block;font-size:11px;font-weight:700;color:#166534;margin-bottom:3px;'>To'lanadigan summa (so'm)</label>" +
+      "<input type='number' id='at-sq-amount' value='" + Math.round(totalDebt) + "' min='0' step='1000' style='width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #4ade80;border-radius:6px;font-size:13px;font-weight:800;background:#ffffff;' />" +
+      "</div>" +
+      "<div style='width:175px;'>" +
+      "<label style='display:block;font-size:11px;font-weight:700;color:#166534;margin-bottom:3px;'>To'lov sana va vaqti</label>" +
+      "<input type='text' id='at-sq-datetime' value='" + esc(nowDateTimeStr()) + "' style='width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid #4ade80;border-radius:6px;font-size:12px;font-weight:700;background:#ffffff;' />" +
+      "</div>" +
+      "<button type='button' id='at-sq-pay-btn' style='padding:8px 15px;border:none;border-radius:6px;background:#16a34a;color:#ffffff;font-size:12px;font-weight:800;cursor:pointer;'>Ketma-ket to'lash</button>" +
+      "</div>" +
+      "<div style='border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc;padding:8px 10px;'>" +
+      "<div style='font-size:11px;font-weight:800;color:#334155;margin-bottom:4px;'>Ketma-ket to'lovlar tarixi (sana va vaqt bilan):</div>" +
+      (logHtml || "<div style='font-size:11px;color:#64748b;'>Hali to'lov qayd etilmagan.</div>") +
+      "</div>" +
+      "</div>" +
+      "<div style='padding:10px 16px;background:#f8fafc;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;'>" +
+      "<b style='font-size:12px;color:#b91c1c;'>Jami qoldiq qarz: " + esc(fmtSum(totalDebt)) + "</b>" +
+      "<button type='button' id='at-sq-close' style='padding:7px 14px;border:1px solid #cbd5e1;border-radius:7px;background:#ffffff;color:#0f172a;font-size:12px;font-weight:700;cursor:pointer;'>Yopish</button>" +
+      "</div>" +
+      "</div>";
+
+    document.body.appendChild(modal);
+
+    document.getElementById("at-sq-pay-btn").onclick = function () {
+      var amt = toNum(document.getElementById("at-sq-amount").value);
+      var dtStr = (document.getElementById("at-sq-datetime").value || "").trim() || nowDateTimeStr();
+      if (!amt) return;
+      applySequentialPayment(customerName, amt, dtStr, fallbackReasonText);
+      if (typeof onAfterPay === "function") onAfterPay();
+      openSequentialDebtModal(customerName, fallbackReasonText, onAfterPay);
+    };
+
+    function closeM() {
+      if (modal && modal.parentNode) modal.parentNode.removeChild(modal);
+    }
+    document.getElementById("at-sq-x").onclick = closeM;
+    document.getElementById("at-sq-close").onclick = closeM;
+    modal.addEventListener("click", function (ev) {
+      if (ev.target === modal) closeM();
+    });
+  }
+
+  function hydrateSequentialDebtRows() {
+    var bodyText = document.body ? (document.body.textContent || "") : "";
+    if (bodyText.indexOf("Qarz sababi:") === -1 && bodyText.indexOf("qarzdorligi") === -1) return;
+
+    var rows = document.querySelectorAll("table tbody tr");
+    for (var r = 0; r < rows.length; r++) {
+      var tr = rows[r];
+      if (!tr || tr.textContent.indexOf("Qarz sababi:") === -1) continue;
+
+      var tds = tr.querySelectorAll("td");
+      if (!tds.length) continue;
+
+      var firstCell = tds[0];
+      var lines = (firstCell.innerText || "").split("\n").map(function (x) { return x.trim(); }).filter(Boolean);
+      var customerName = lines[0] || "Mijoz";
+
+      var reasonEl = null;
+      var spans = firstCell.querySelectorAll("span, div, small, p");
+      for (var s = 0; s < spans.length; s++) {
+        if (spans[s].children.length === 0 && (spans[s].textContent || "").indexOf("Qarz sababi:") !== -1) {
+          reasonEl = spans[s];
+          break;
+        }
+      }
+      if (!reasonEl) continue;
+
+      var rawReason = reasonEl.dataset.atOrigReason || reasonEl.textContent || "";
+      if (!reasonEl.dataset.atOrigReason) reasonEl.dataset.atOrigReason = rawReason;
+
+      var seqList = buildSequentialDebtsForCustomer(customerName, rawReason);
+      if (seqList.length > 0) {
+        var formatted = [];
+        for (var k = 0; k < seqList.length; k++) {
+          var item = seqList[k];
+          formatted.push(
+            (k + 1) + ") [" + item.date + "] #" + item.number + " — qoldiq: " + fmtSum(item.debt)
+          );
+        }
+        var nextText = "Ketma-ket qarzlar: " + formatted.join(" | ");
+        if (reasonEl.textContent !== nextText) {
+          reasonEl.textContent = nextText;
+        }
+      }
+
+      var lastCell = tds[tds.length - 1];
+      if (lastCell && !lastCell.querySelector(".at-seq-pay-trigger")) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "at-seq-pay-trigger";
+        btn.textContent = "Ketma-ket to'lash";
+        btn.style.cssText =
+          "margin-left:6px;padding:4px 9px;border:none;border-radius:6px;background:#0284c7;" +
+          "color:#ffffff;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;";
+        (function (cName, rText) {
+          btn.onclick = function (ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            openSequentialDebtModal(cName, rText, hydrateSequentialDebtRows);
+          };
+        })(customerName, rawReason);
+        lastCell.appendChild(btn);
+      }
+    }
+  }
+
+  if (document.body) hydrateSequentialDebtRows();
+  else document.addEventListener("DOMContentLoaded", hydrateSequentialDebtRows);
+  setInterval(hydrateSequentialDebtRows, 1500);
+})();
 
   </script>
 </body>
