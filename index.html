@@ -23978,6 +23978,235 @@
     document.addEventListener("DOMContentLoaded", bindTopButton);
   }
 })();
+(function () {
+  if (window.__asiatechCartPdfReceiptReady) return;
+  window.__asiatechCartPdfReceiptReady = true;
+
+  var CART_KEY = "asiatech_ms_uz_quick_cart_v1";
+  var MODAL_ID = "asiatech-cart-pdf-receipt-modal";
+  var busy = false;
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function toNum(v) {
+    if (typeof v === "number") return isFinite(v) ? v : 0;
+    var s = String(v || "")
+      .replace(/so'm/gi, "")
+      .replace(/\s+/g, "")
+      .replace(/,/g, ".")
+      .replace(/[^\d.-]/g, "");
+    var n = parseFloat(s);
+    return isFinite(n) ? n : 0;
+  }
+
+  function fmtSum(n) {
+    return String(Math.round(toNum(n))).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function pad2(n) {
+    return n < 10 ? "0" + n : String(n);
+  }
+
+  function fullDateTime() {
+    var d = new Date();
+    var months = [
+      "yanvar", "fevral", "mart", "aprel", "may", "iyun",
+      "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"
+    ];
+    return {
+      numeric: pad2(d.getDate()) + "." + pad2(d.getMonth() + 1) + "." + d.getFullYear() + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes()),
+      readable: d.getFullYear() + "-yil " + d.getDate() + "-" + months[d.getMonth()] + ", " + pad2(d.getHours()) + ":" + pad2(d.getMinutes())
+    };
+  }
+
+  function loadCartItems() {
+    try {
+      var arr = JSON.parse(localStorage.getItem(CART_KEY) || "[]");
+      if (Array.isArray(arr) && arr.length) return arr;
+    } catch (e) {}
+
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (!k || k.indexOf("cart") === -1 && k.indexOf("savat") === -1) continue;
+      try {
+        var parsed = JSON.parse(localStorage.getItem(k) || "null");
+        if (Array.isArray(parsed) && parsed.length) return parsed;
+      } catch (e) {}
+    }
+    return [];
+  }
+
+  function openCartPdfReceipt(customerName, customerPhone, copyCount) {
+    var items = loadCartItems();
+    var dt = fullDateTime();
+    var cust = (customerName || "").trim() || "Yangi xaridor";
+    var phone = (customerPhone || "").trim() || "—";
+    var copies = Math.max(1, parseInt(copyCount, 10) || 1);
+    var docNo = "CHK-" + String(Date.now()).slice(-6);
+
+    var grandTotal = 0;
+    var rowsHtml = "";
+    if (!items.length) {
+      rowsHtml = "<tr><td colspan='5' style='padding:10px;border:1px solid #cbd5e1;text-align:center;color:#64748b;'>Savat bo'sh</td></tr>";
+    } else {
+      for (var i = 0; i < items.length; i++) {
+        var it = items[i];
+        var name = String(it.name || it.title || it.nomi || ("Tovar #" + (i + 1)));
+        var qty = Math.max(1, toNum(it.qty || it.quantity || it.soni || 1));
+        var price = Math.max(0, toNum(it.price || it.narx || 0));
+        var sum = qty * price;
+        grandTotal += sum;
+        rowsHtml +=
+          "<tr>" +
+          "<td style='padding:6px 8px;border:1px solid #cbd5e1;text-align:center;'>" + (i + 1) + "</td>" +
+          "<td style='padding:6px 8px;border:1px solid #cbd5e1;font-weight:700;'>" + esc(name) + "</td>" +
+          "<td style='padding:6px 8px;border:1px solid #cbd5e1;text-align:center;'>" + qty + " dona</td>" +
+          "<td style='padding:6px 8px;border:1px solid #cbd5e1;text-align:right;'>" + esc(fmtSum(price)) + "</td>" +
+          "<td style='padding:6px 8px;border:1px solid #cbd5e1;text-align:right;font-weight:800;'>" + esc(fmtSum(sum)) + "</td>" +
+          "</tr>";
+      }
+    }
+
+    var receiptsHtml = "";
+    for (var c = 1; c <= copies; c++) {
+      receiptsHtml +=
+        "<div style='border:2px solid #0f172a;border-radius:8px;padding:16px;margin-bottom:18px;page-break-inside:avoid;'>" +
+        "<div style='display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #cbd5e1;padding-bottom:8px;margin-bottom:10px;'>" +
+        "<div>" +
+        "<div style='font-size:18px;font-weight:900;'>ASIATECH — Mijoz cheki</div>" +
+        "<div style='font-size:12px;color:#334155;'>Do'kon: Uzun tumani ASIA TECH (Avtovokzal ro'parasi)</div>" +
+        "<div style='font-size:12px;color:#334155;'>Aloqa: +998777772268</div>" +
+        "</div>" +
+        "<div style='text-align:right;font-size:12px;'>" +
+        "<div><b>Chek №:</b> " + esc(docNo) + "</div>" +
+        "<div><b>Nusxa:</b> " + c + " / " + copies + "</div>" +
+        "<div><b>Sana:</b> " + esc(dt.readable) + " (" + esc(dt.numeric) + ")</div>" +
+        "</div>" +
+        "</div>" +
+        "<div style='font-size:13px;margin-bottom:10px;background:#f8fafc;padding:8px 10px;border-radius:6px;'>" +
+        "<b>Kimga sotildi (Mijoz):</b> " + esc(cust) + " &nbsp;|&nbsp; <b>Telefon:</b> " + esc(phone) +
+        "</div>" +
+        "<table style='width:100%;border-collapse:collapse;font-size:12px;'>" +
+        "<thead><tr style='background:#f1f5f9;'>" +
+        "<th style='padding:6px 8px;border:1px solid #cbd5e1;width:42px;'>#</th>" +
+        "<th style='padding:6px 8px;border:1px solid #cbd5e1;text-align:left;'>Mahsulot nomi</th>" +
+        "<th style='padding:6px 8px;border:1px solid #cbd5e1;width:85px;'>Miqdori</th>" +
+        "<th style='padding:6px 8px;border:1px solid #cbd5e1;width:125px;text-align:right;'>Narxi</th>" +
+        "<th style='padding:6px 8px;border:1px solid #cbd5e1;width:135px;text-align:right;'>Jami</th>" +
+        "</tr></thead><tbody>" + rowsHtml + "</tbody></table>" +
+        "<div style='text-align:right;font-size:15px;font-weight:900;margin-top:10px;'>Jami to'lov: " + esc(fmtSum(grandTotal)) + "</div>" +
+        "</div>";
+    }
+
+    var w = window.open("", "_blank", "width=880,height=920");
+    if (!w) return;
+    w.document.open();
+    w.document.write(
+      "<!DOCTYPE html><html><head><title>" + esc(docNo) + " — Mijoz cheki (PDF)</title>" +
+      "<style>body{font-family:\"Segoe UI\",Arial,sans-serif;padding:16px;color:#0f172a;}@media print{.no-print{display:none;}}</style></head><body>" +
+      "<div class='no-print' style='display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;'>" +
+      "<b>Mijoz cheki PDF nusxasi (" + copies + " nusxa)</b>" +
+      "<button onclick='window.print()' style='padding:8px 16px;background:#0284c7;color:#fff;border:none;border-radius:6px;font-weight:700;cursor:pointer;'>PDF qilib saqlash / Chop etish</button>" +
+      "</div>" +
+      receiptsHtml +
+      "</body></html>"
+    );
+    w.document.close();
+    w.focus();
+  }
+
+  function openCartModal() {
+    var old = document.getElementById(MODAL_ID);
+    if (old) old.remove();
+
+    var items = loadCartItems();
+    var dt = fullDateTime();
+    var sum = 0;
+    for (var i = 0; i < items.length; i++) {
+      sum += Math.max(1, toNum(items[i].qty || 1)) * Math.max(0, toNum(items[i].price || 0));
+    }
+
+    var modal = document.createElement("div");
+    modal.id = MODAL_ID;
+    modal.style.cssText =
+      "position:fixed;inset:0;background:rgba(15,23,42,0.72);display:flex;align-items:center;" +
+      "justify-content:center;z-index:2147483647;padding:14px;font-family:\"Segoe UI\",Arial,sans-serif;";
+
+    modal.innerHTML =
+      "<div style='width:100%;max-width:560px;background:#fff;color:#0f172a;border-radius:12px;overflow:hidden;border:1px solid #cbd5e1;'>" +
+      "<div style='padding:12px 16px;background:#0f172a;color:#fff;display:flex;justify-content:space-between;align-items:center;'>" +
+      "<b>Savat — Mijoz cheki (PDF)</b>" +
+      "<button type='button' id='at-cpr-x' style='background:none;border:none;color:#fff;font-size:22px;cursor:pointer;'>&times;</button>" +
+      "</div>" +
+      "<div style='padding:14px 16px;display:flex;flex-direction:column;gap:10px;'>" +
+      "<div style='font-size:12px;color:#334155;'>Sana: <b>" + esc(dt.readable) + "</b> | Tovarlar: <b>" + items.length + " xil</b> | Jami: <b>" + esc(fmtSum(sum)) + "</b></div>" +
+      "<input type='text' id='at-cpr-cust' placeholder='Kimga sotildi (Mijoz ismi)' style='padding:8px 10px;border:1px solid #94a3b8;border-radius:6px;font-size:13px;' />" +
+      "<input type='text' id='at-cpr-phone' placeholder='Mijoz telefoni (+998...)' style='padding:8px 10px;border:1px solid #94a3b8;border-radius:6px;font-size:13px;' />" +
+      "<div style='display:flex;gap:8px;align-items:center;'>" +
+      "<label style='font-size:12px;font-weight:700;'>Nusxa soni:</label>" +
+      "<select id='at-cpr-copies' style='padding:6px 10px;border:1px solid #94a3b8;border-radius:6px;font-size:12px;'>" +
+      "<option value='1'>1 nusxa (Mijoz cheki)</option>" +
+      "<option value='2' selected>2 nusxa (Mijoz + Do'kon nusxasi)</option>" +
+      "</select>" +
+      "</div>" +
+      "<div style='display:flex;justify-content:flex-end;gap:8px;margin-top:6px;'>" +
+      "<button type='button' id='at-cpr-cancel' style='padding:8px 14px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;cursor:pointer;'>Yopish</button>" +
+      "<button type='button' id='at-cpr-pdf' style='padding:8px 16px;border:none;border-radius:7px;background:#0284c7;color:#fff;font-weight:800;cursor:pointer;'>PDF chek ochish</button>" +
+      "</div></div></div>";
+
+    document.body.appendChild(modal);
+
+    function closeM() {
+      if (modal && modal.parentNode) modal.parentNode.removeChild(modal);
+    }
+    document.getElementById("at-cpr-x").onclick = closeM;
+    document.getElementById("at-cpr-cancel").onclick = closeM;
+    modal.addEventListener("click", function (ev) { if (ev.target === modal) closeM(); });
+
+    document.getElementById("at-cpr-pdf").onclick = function () {
+      var cName = document.getElementById("at-cpr-cust").value;
+      var cPhone = document.getElementById("at-cpr-phone").value;
+      var copies = document.getElementById("at-cpr-copies").value;
+      openCartPdfReceipt(cName, cPhone, copies);
+    };
+  }
+
+  function bindCartHeaderButton() {
+    if (busy || !document.body) return;
+    busy = true;
+    try {
+      var nodes = document.querySelectorAll("a, button, span, div, li");
+      for (var i = 0; i < nodes.length; i++) {
+        var el = nodes[i];
+        if (!el || el.children.length > 0) continue;
+        var rect = el.getBoundingClientRect();
+        if (rect.top < 0 || rect.top > 95) continue;
+        if ((el.textContent || "").trim() === "Savat" && el.dataset.atCartPdfBound !== "1") {
+          el.dataset.atCartPdfBound = "1";
+          el.addEventListener("click", function (ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            openCartModal();
+          }, true);
+        }
+      }
+    } finally {
+      busy = false;
+    }
+  }
+
+  if (document.body) {
+    bindCartHeaderButton();
+  } else {
+    document.addEventListener("DOMContentLoaded", bindCartHeaderButton);
+  }
+})();
 
   </script>
 </body>
