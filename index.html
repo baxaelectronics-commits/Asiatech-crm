@@ -22864,6 +22864,575 @@
   if (document.body) startStaticWatcher();
   else document.addEventListener("DOMContentLoaded", startStaticWatcher);
 })();
+(function () {
+  if (window.__asiatechPaymentsHistoryAndPdfReady) return;
+  window.__asiatechPaymentsHistoryAndPdfReady = true;
+
+  var PAYMENTS_LOG_KEY = "asiatech_debt_sequential_payments_v1";
+  var CONTAINER_ID = "asiatech-crm-payments-history-panel";
+  var isRendering = false;
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function toNum(v) {
+    if (typeof v === "number") return isFinite(v) ? v : 0;
+    var s = String(v || "")
+      .replace(/so'm/gi, "")
+      .replace(/\s+/g, "")
+      .replace(/,/g, ".")
+      .replace(/[^\d.-]/g, "");
+    var n = parseFloat(s);
+    return isFinite(n) ? n : 0;
+  }
+
+  function fmtCommaSum(n) {
+    var val = toNum(n);
+    var parts = val.toFixed(2).split(".");
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+    return parts[0] + "." + parts[1];
+  }
+
+  function fmtSum(n) {
+    var val = Math.round(toNum(n));
+    return String(val).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function pad2(x) {
+    return x < 10 ? "0" + x : String(x);
+  }
+
+  function nowDateTimeStr() {
+    var d = new Date();
+    return (
+      pad2(d.getDate()) + "." + pad2(d.getMonth() + 1) + "." + d.getFullYear() +
+      " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes())
+    );
+  }
+
+  function parseDateToTs(dtStr) {
+    var m = String(dtStr || "").match(/(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{2}):(\d{2}))?/);
+    if (!m) return 0;
+    return new Date(
+      parseInt(m[3], 10),
+      parseInt(m[2], 10) - 1,
+      parseInt(m[1], 10),
+      m[4] ? parseInt(m[4], 10) : 0,
+      m[5] ? parseInt(m[5], 10) : 0
+    ).getTime();
+  }
+
+  function findOrdersStorageKey() {
+    var bestKey = null;
+    var bestLen = -1;
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (!k || k.indexOf("backup") !== -1) continue;
+      var low = k.toLowerCase();
+      if (low.indexOf("order") === -1 && low.indexOf("buyurtma") === -1) continue;
+      try {
+        var parsed = JSON.parse(localStorage.getItem(k) || "null");
+        if (Array.isArray(parsed) && parsed.length > bestLen) {
+          bestLen = parsed.length;
+          bestKey = k;
+        }
+      } catch (e) {}
+    }
+    return bestKey;
+  }
+
+  function loadOrders() {
+    var key = findOrdersStorageKey();
+    if (!key) return [];
+    try {
+      var arr = JSON.parse(localStorage.getItem(key) || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveOrders(list) {
+    var key = findOrdersStorageKey();
+    if (!key) return;
+    try {
+      localStorage.setItem(key, JSON.stringify(list || []));
+    } catch (e) {}
+  }
+
+  function loadPaymentsLog() {
+    try {
+      var arr = JSON.parse(localStorage.getItem(PAYMENTS_LOG_KEY) || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function savePaymentsLog(list) {
+    try {
+      localStorage.setItem(PAYMENTS_LOG_KEY, JSON.stringify(list || []));
+    } catch (e) {}
+  }
+
+  function normalizeOrderItems(order) {
+    var raw =
+      (order && Array.isArray(order.items) && order.items) ||
+      (order && Array.isArray(order.products) && order.products) ||
+      (order && Array.isArray(order.tovarlar) && order.tovarlar) ||
+      [];
+    var out = [];
+    for (var i = 0; i < raw.length; i++) {
+      var it = raw[i];
+      if (!it || typeof it !== "object") continue;
+      var name = String(it.name || it.title || it.nomi || it.tovar || ("Tovar #" + (i + 1))).trim();
+      var qty = Math.max(1, toNum(it.qty || it.quantity || it.soni || 1));
+      var price = Math.max(0, toNum(it.price || it.narx || it.sellPrice || 0));
+      var total = toNum(it.total || it.summa || it.sum || qty * price) || qty * price;
+      if (!price && total && qty) price = total / qty;
+      out.push({ name: name, qty: qty, price: price, total: total });
+    }
+    return out;
+  }
+
+  function getCustomerPurchasedItems(customerName, specificOrderNum) {
+    var custLow = String(customerName || "").trim().toLowerCase();
+    var orders = loadOrders();
+    var collected = [];
+
+    for (var i = 0; i < orders.length; i++) {
+      var o = orders[i];
+      if (!o || typeof o !== "object") continue;
+      var oCust = String(o.customer || o.client || o.mijoz || "").trim().toLowerCase();
+      var num = String(o.number || o.num || o.raqam || o.id || (i + 1)).replace(/[^\d]/g, "");
+      if (specificOrderNum && num !== String(specificOrderNum)) continue;
+      if (!specificOrderNum && oCust !== custLow && oCust.indexOf(custLow) === -1 && custLow.indexOf(oCust) === -1) {
+        continue;
+      }
+
+      var dt = String(o.date || o.createdAt || o.sana || "");
+      var items = normalizeOrderItems(o);
+      if (items.length) {
+        for (var j = 0; j < items.length; j++) {
+          collected.push({
+            orderNum: num || "-",
+            date: dt,
+            name: items[j].name,
+            qty: items[j].qty,
+            price: items[j].price,
+            total: items[j].total
+          });
+        }
+      } else {
+        var ordTot = toNum(o.total || o.summa || 0);
+        collected.push({
+          orderNum: num || "-",
+          date: dt,
+          name: "Buyurtma №" + (num || "-") + " bo'yicha tovarlar",
+          qty: 1,
+          price: ordTot,
+          total: ordTot
+        });
+      }
+    }
+    return collected;
+  }
+
+  function openCustomerProductsPdf(customerName, paymentEntry) {
+    var items = getCustomerPurchasedItems(customerName, "");
+    var allPayments = buildPaymentRows(customerName);
+
+    var w = window.open("", "_blank", "width=860,height=920");
+    if (!w) return;
+
+    var goodsSum = 0;
+    var goodsRows = "";
+    if (!items.length) {
+      goodsRows = "<tr><td colspan='6' style='padding:10px;border:1px solid #cbd5e1;text-align:center;color:#64748b;'>Tovarlar ro'yxati topilmadi</td></tr>";
+    } else {
+      for (var i = 0; i < items.length; i++) {
+        var it = items[i];
+        goodsSum += toNum(it.total);
+        goodsRows +=
+          "<tr>" +
+          "<td style='padding:6px 8px;border:1px solid #cbd5e1;'>" + (i + 1) + "</td>" +
+          "<td style='padding:6px 8px;border:1px solid #cbd5e1;'>№" + esc(it.orderNum) + " (" + esc(it.date) + ")</td>" +
+          "<td style='padding:6px 8px;border:1px solid #cbd5e1;font-weight:700;'>" + esc(it.name) + "</td>" +
+          "<td style='padding:6px 8px;border:1px solid #cbd5e1;text-align:center;'>" + esc(it.qty) + "</td>" +
+          "<td style='padding:6px 8px;border:1px solid #cbd5e1;text-align:right;'>" + esc(fmtSum(it.price)) + "</td>" +
+          "<td style='padding:6px 8px;border:1px solid #cbd5e1;text-align:right;font-weight:700;'>" + esc(fmtSum(it.total)) + "</td>" +
+          "</tr>";
+      }
+    }
+
+    var paidSum = 0;
+    var payRows = "";
+    for (var p = 0; p < allPayments.length; p++) {
+      var py = allPayments[p];
+      if (py.status === "TO'LANDI") paidSum += py.amount;
+      payRows +=
+        "<tr>" +
+        "<td style='padding:6px 8px;border:1px solid #cbd5e1;'>" + esc(py.docType) + " #" + esc(py.number) + "</td>" +
+        "<td style='padding:6px 8px;border:1px solid #cbd5e1;'>" + esc(py.date) + "</td>" +
+        "<td style='padding:6px 8px;border:1px solid #cbd5e1;'>" + esc(py.purpose || "-") + "</td>" +
+        "<td style='padding:6px 8px;border:1px solid #cbd5e1;text-align:right;font-weight:700;'>" + esc(fmtSum(py.amount)) + "</td>" +
+        "<td style='padding:6px 8px;border:1px solid #cbd5e1;text-align:center;font-weight:700;color:" + (py.status === "TO'LANDI" ? "#dc2626" : "#475569") + ";'>" + esc(py.status) + "</td>" +
+        "</tr>";
+    }
+
+    var seller = (typeof window.asiatechGetActiveSeller === "function")
+      ? window.asiatechGetActiveSeller()
+      : { fullName: "HIMOYDINOV BAHODIR", address: "Uzun tumani ASIA TECH" };
+
+    w.document.open();
+    w.document.write(
+      "<!DOCTYPE html><html><head><title>" + esc(customerName) + " — Olgan tovarlar va Pul kirimlar (PDF)</title>" +
+      "<style>body{font-family:\"Segoe UI\",Arial,sans-serif;padding:18px;color:#0f172a;}table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:14px;}h3{margin:12px 0 6px 0;font-size:14px;}@media print{button{display:none;}}</style></head><body>" +
+      "<div style='display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:10px;margin-bottom:12px;'>" +
+      "<div>" +
+      "<h2 style='margin:0;font-size:18px;'>ASIATECH — Mijoz olgan tovarlar va Pul kirimlar (PDF)</h2>" +
+      "<div style='font-size:12px;margin-top:4px;'><b>Mijoz:</b> " + esc(customerName) + " | <b>Sana:</b> " + esc(nowDateTimeStr()) + "</div>" +
+      "<div style='font-size:11px;color:#334155;'><b>Sotuvchi:</b> " + esc(seller.fullName) + " | <b>Manzil:</b> " + esc(seller.address) + "</div>" +
+      "</div>" +
+      "<button onclick='window.print()' style='padding:8px 14px;background:#0284c7;color:#fff;border:none;border-radius:6px;font-weight:700;cursor:pointer;'>PDF saqlash / Chop etish</button>" +
+      "</div>" +
+      "<h3>1. Mijoz olgan tovarlar ro'yxati</h3>" +
+      "<table><thead><tr style='background:#f1f5f9;'>" +
+      "<th style='padding:6px 8px;border:1px solid #cbd5e1;'>#</th>" +
+      "<th style='padding:6px 8px;border:1px solid #cbd5e1;'>Buyurtma</th>" +
+      "<th style='padding:6px 8px;border:1px solid #cbd5e1;'>Tovar nomi</th>" +
+      "<th style='padding:6px 8px;border:1px solid #cbd5e1;'>Soni</th>" +
+      "<th style='padding:6px 8px;border:1px solid #cbd5e1;'>Narxi</th>" +
+      "<th style='padding:6px 8px;border:1px solid #cbd5e1;'>Jami</th>" +
+      "</tr></thead><tbody>" + goodsRows + "</tbody></table>" +
+      "<h3>2. Pul kirimlar (To'lovlar tarixi)</h3>" +
+      "<table><thead><tr style='background:#f1f5f9;'>" +
+      "<th style='padding:6px 8px;border:1px solid #cbd5e1;'>Hujjat</th>" +
+      "<th style='padding:6px 8px;border:1px solid #cbd5e1;'>Vaqt</th>" +
+      "<th style='padding:6px 8px;border:1px solid #cbd5e1;'>To'lov maqsadi</th>" +
+      "<th style='padding:6px 8px;border:1px solid #cbd5e1;'>Kelmoqda</th>" +
+      "<th style='padding:6px 8px;border:1px solid #cbd5e1;'>Holat</th>" +
+      "</tr></thead><tbody>" + (payRows || "<tr><td colspan='5' style='padding:10px;border:1px solid #cbd5e1;text-align:center;'>To'lovlar yo'q</td></tr>") + "</tbody></table>" +
+      "<div style='text-align:right;font-size:13px;line-height:1.6;'>" +
+      "<div>Jami olgan tovarlari: <b>" + esc(fmtSum(goodsSum)) + "</b></div>" +
+      "<div>Jami pul kirim (to'langan): <b style='color:#15803d;'>" + esc(fmtSum(paidSum)) + "</b></div>" +
+      "<div>Qoldiq qarz: <b style='color:#dc2626;'>" + esc(fmtSum(Math.max(0, goodsSum - paidSum))) + "</b></div>" +
+      "</div>" +
+      "</body></html>"
+    );
+    w.document.close();
+    w.focus();
+  }
+
+  function buildPaymentRows(filterQuery) {
+    var q = String(filterQuery || "").trim().toLowerCase();
+    var orders = loadOrders();
+    var logs = loadPaymentsLog();
+    var rows = [];
+    var seen = {};
+
+    for (var l = 0; l < logs.length; l++) {
+      var lg = logs[l];
+      var cust = String(lg.customer || "Mijoz").trim();
+      var num = String(lg.payNumber || ("00" + (720 + l))).padStart(5, "0");
+      var dt = String(lg.paidAt || nowDateTimeStr()).trim();
+      var ordRef = String(lg.orderNumber || "");
+      var purpose = lg.purpose || (ordRef ? ("Mijozning #" + ordRef + " buyurtmasi bo'yicha") : "");
+      var amt = toNum(lg.amount);
+      var st = lg.status || "TO'LANDI";
+
+      if (q && (cust + " " + num + " " + purpose).toLowerCase().indexOf(q) === -1) continue;
+      if (ordRef) seen[ordRef + "|" + Math.round(amt)] = true;
+
+      rows.push({
+        docType: lg.docType || "Kiruvchi to'lov",
+        number: num,
+        date: dt,
+        ts: parseDateToTs(dt) + 2000,
+        org: "Uzun tumani ASIA TECH",
+        customer: cust,
+        amount: amt,
+        purpose: purpose,
+        status: st
+      });
+    }
+
+    for (var i = 0; i < orders.length; i++) {
+      var o = orders[i];
+      if (!o || typeof o !== "object") continue;
+      var oCust = String(o.customer || o.client || o.mijoz || "Yangi xaridor").trim();
+      var oNum = String(o.number || o.num || o.raqam || o.id || (i + 1)).replace(/[^\d]/g, "") || String(i + 1);
+      var oDt = String(o.date || o.createdAt || o.sana || nowDateTimeStr()).trim();
+      var tot = toNum(o.total || o.summa || 0);
+      var paid = toNum(o.paid || o.tolangan || 0);
+      var goodsSummary = normalizeOrderItems(o).map(function (x) { return x.name; }).slice(0, 2).join(", ");
+
+      if (paid > 0 && !seen[oNum + "|" + Math.round(paid)]) {
+        var pNum = String(700 + i).padStart(5, "0");
+        var pPurpose = goodsSummary ? ("Tovar: " + goodsSummary) : ("Buyurtma #" + oNum + " to'lovi");
+        if (!q || (oCust + " " + pNum + " " + pPurpose).toLowerCase().indexOf(q) !== -1) {
+          rows.push({
+            docType: "Kiruvchi to'lov",
+            number: pNum,
+            date: oDt,
+            ts: parseDateToTs(oDt) + 1000,
+            org: "Uzun tumani ASIA TECH",
+            customer: oCust,
+            amount: paid,
+            purpose: pPurpose,
+            status: "TO'LANDI"
+          });
+        }
+      }
+
+      var unpaid = Math.max(0, tot - paid);
+      if (unpaid > 0) {
+        var uNum = String(oNum).padStart(5, "0");
+        var uPurpose = goodsSummary ? ("Tovar: " + goodsSummary) : ("Buyurtma #" + oNum + " qarzi");
+        if (!q || (oCust + " " + uNum + " " + uPurpose).toLowerCase().indexOf(q) !== -1) {
+          rows.push({
+            docType: "Kiruvchi to'lov",
+            number: uNum,
+            date: oDt,
+            ts: parseDateToTs(oDt),
+            org: "Uzun tumani ASIA TECH",
+            customer: oCust,
+            amount: unpaid,
+            purpose: uPurpose,
+            status: "TO'LANILMAGAN"
+          });
+        }
+      }
+    }
+
+    rows.sort(function (a, b) {
+      if (b.ts !== a.ts) return b.ts - a.ts;
+      return parseInt(b.number || "0", 10) - parseInt(a.number || "0", 10);
+    });
+
+    return rows;
+  }
+
+  function addIncomingPayment(customerName, amount, dateStr, purposeStr, statusStr) {
+    var amt = Math.max(0, toNum(amount));
+    if (!amt) return;
+    var cust = String(customerName || "Mijoz").trim();
+    var st = statusStr || "TO'LANDI";
+
+    if (st === "TO'LANDI") {
+      var orders = loadOrders();
+      var rem = amt;
+      for (var i = 0; i < orders.length; i++) {
+        if (rem <= 0) break;
+        var o = orders[i];
+        var oCust = String(o.customer || o.mijoz || "").trim().toLowerCase();
+        if (oCust === cust.toLowerCase() || oCust.indexOf(cust.toLowerCase()) !== -1) {
+          var tot = toNum(o.total || o.summa || 0);
+          var pd = toNum(o.paid || o.tolangan || 0);
+          var debt = Math.max(0, tot - pd);
+          if (debt > 0) {
+            var take = Math.min(debt, rem);
+            o.paid = pd + take;
+            o.tolangan = pd + take;
+            rem -= take;
+          }
+        }
+      }
+      saveOrders(orders);
+    }
+
+    var logs = loadPaymentsLog();
+    logs.unshift({
+      id: "pay_" + Date.now(),
+      docType: "Kiruvchi to'lov",
+      payNumber: String(728 + logs.length + 1).padStart(5, "0"),
+      customer: cust,
+      paidAt: dateStr || nowDateTimeStr(),
+      amount: amt,
+      purpose: purposeStr || "",
+      status: st
+    });
+    savePaymentsLog(logs);
+  }
+
+  function isPaymentsHistoryTabActive() {
+    if (!document.body) return false;
+    var txt = document.body.textContent || "";
+    if (txt.indexOf("To'lovlar tarixi") === -1) return false;
+
+    var tabs = document.querySelectorAll("a, button, div, span, li");
+    for (var i = 0; i < tabs.length; i++) {
+      var el = tabs[i];
+      if (!el || el.children.length > 0) continue;
+      if ((el.textContent || "").trim() === "To'lovlar tarixi") {
+        var st = window.getComputedStyle(el);
+        var bBottom = st.borderBottomColor || "";
+        var color = st.color || "";
+        if (
+          el.classList.contains("active") ||
+          color.indexOf("2, 132, 199") !== -1 ||
+          color.indexOf("37, 99, 235") !== -1 ||
+          bBottom.indexOf("2, 132, 199") !== -1 ||
+          bBottom.indexOf("37, 99, 235") !== -1
+        ) {
+          return true;
+        }
+      }
+    }
+    return txt.indexOf("To'lovlar tarixi") !== -1 && txt.indexOf("Mijozlar qarzdorligi") === -1;
+  }
+
+  function renderPaymentsHistoryPanel(forceRedraw) {
+    if (isRendering || !document.body) return;
+    var active = isPaymentsHistoryTabActive();
+    var existing = document.getElementById(CONTAINER_ID);
+
+    if (!active) {
+      if (existing) existing.style.display = "none";
+      return;
+    }
+
+    isRendering = true;
+    try {
+      var anchor = null;
+      var els = document.querySelectorAll("h1, h2, h3, div, table");
+      for (var i = 0; i < els.length; i++) {
+        var t = (els[i].textContent || "").trim();
+        if ((t.indexOf("To'lovlar tarixi") !== -1 || t.indexOf("CRM —") !== -1) && els[i].offsetHeight > 0 && els[i].offsetHeight < 120) {
+          anchor = els[i];
+          break;
+        }
+      }
+      if (!anchor || !anchor.parentNode) return;
+
+      if (!existing) {
+        existing = document.createElement("div");
+        existing.id = CONTAINER_ID;
+        existing.style.cssText =
+          "margin:12px 0;background:#ffffff;border:1px solid #cbd5e1;border-radius:6px;" +
+          "padding:12px 14px;font-family:\"Segoe UI\",Arial,sans-serif;color:#0f172a;";
+        anchor.parentNode.insertBefore(existing, anchor.nextSibling);
+      }
+      existing.style.display = "block";
+
+      if (!forceRedraw && existing.dataset.atRendered === "1") return;
+
+      var searchEl = document.getElementById("at-ph-search");
+      var qVal = searchEl ? searchEl.value : "";
+      var rows = buildPaymentRows(qVal);
+
+      var totalIncoming = 0;
+      var rowsHtml = "";
+      for (var r = 0; r < rows.length; r++) {
+        var row = rows[r];
+        if (row.status === "TO'LANDI") totalIncoming += row.amount;
+        var badge = row.status === "TO'LANDI"
+          ? "<span style='display:inline-block;min-width:98px;text-align:center;padding:3px 8px;border-radius:3px;background:#dc2626;color:#ffffff;font-size:10.5px;font-weight:800;'>TO&#39;LANDI</span>"
+          : "<span style='display:inline-block;min-width:98px;text-align:center;padding:3px 8px;border-radius:3px;background:#9ca3af;color:#ffffff;font-size:10.5px;font-weight:800;'>TO&#39;LANILMAGAN</span>";
+
+        rowsHtml +=
+          "<tr style='border-bottom:1px solid #e2e8f0;background:#ffffff;'>" +
+          "<td style='padding:8px 9px;white-space:nowrap;'>" + esc(row.docType) + "</td>" +
+          "<td style='padding:8px 9px;white-space:nowrap;'><a href='javascript:void(0)' data-pdf-cust='" + esc(row.customer) + "' style='color:#0284c7;text-decoration:underline;font-weight:600;'>" + esc(row.number) + "</a></td>" +
+          "<td style='padding:8px 9px;white-space:nowrap;color:#334155;'>" + esc(row.date) + "</td>" +
+          "<td style='padding:8px 9px;white-space:nowrap;color:#334155;'>" + esc(row.org) + "</td>" +
+          "<td style='padding:8px 9px;white-space:nowrap;'><a href='javascript:void(0)' data-pdf-cust='" + esc(row.customer) + "' style='color:#0284c7;text-decoration:underline;font-weight:700;'>" + esc(row.customer) + "</a></td>" +
+          "<td style='padding:8px 9px;text-align:right;font-weight:700;white-space:nowrap;'>" + esc(fmtCommaSum(row.amount)) + "</td>" +
+          "<td style='padding:8px 9px;color:#475569;max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;' title='" + esc(row.purpose) + "'>" + esc(row.purpose) + "</td>" +
+          "<td style='padding:8px 9px;white-space:nowrap;'>" + badge + "</td>" +
+          "<td style='padding:8px 9px;white-space:nowrap;text-align:center;'>" +
+          "<button type='button' data-pdf-cust='" + esc(row.customer) + "' style='padding:4px 9px;border:1px solid #0284c7;border-radius:4px;background:#f0f9ff;color:#0369a1;font-size:11px;font-weight:700;cursor:pointer;'>Tovar PDF</button>" +
+          "</td></tr>";
+      }
+
+      existing.innerHTML =
+        "<div style='display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;'>" +
+        "<div style='display:flex;flex-wrap:wrap;gap:8px;align-items:center;'>" +
+        "<span style='font-size:17px;font-weight:800;color:#0f172a;'>To'lovlar (Pul kirimlar)</span>" +
+        "<button type='button' id='at-ph-toggle-form' style='padding:5px 12px;border:1px solid #cbd5e1;border-radius:4px;background:#f8fafc;color:#0f172a;font-size:12px;font-weight:700;cursor:pointer;'>+ Kelmoqda (Pul kirim)</button>" +
+        "<input type='text' id='at-ph-search' value='" + esc(qVal) + "' placeholder='Raqam, mijoz, to&#39;lov haqida izoh...' style='width:240px;padding:5px 9px;border:1px solid #cbd5e1;border-radius:4px;font-size:12px;' />" +
+        "</div>" +
+        "<div style='font-size:13px;font-weight:800;color:#15803d;'>Jami pul kirim: " + esc(fmtCommaSum(totalIncoming)) + " so'm</div>" +
+        "</div>" +
+        "<div id='at-ph-add-box' style='display:none;background:#f0fdf4;border:1px solid #86efac;border-radius:6px;padding:10px;margin-bottom:10px;gap:8px;flex-wrap:wrap;align-items:flex-end;'>" +
+        "<input type='text' id='at-ph-in-cust' placeholder='Mijoz ismi (masalan: SHERZOD AKA)' style='flex:2;min-width:170px;padding:6px 8px;border:1px solid #4ade80;border-radius:4px;font-size:12px;' />" +
+        "<input type='number' id='at-ph-in-amt' placeholder='Kelmoqda summa' min='0' step='1000' style='width:140px;padding:6px 8px;border:1px solid #4ade80;border-radius:4px;font-size:12px;font-weight:700;' />" +
+        "<input type='text' id='at-ph-in-dt' value='" + esc(nowDateTimeStr()) + "' style='width:145px;padding:6px 8px;border:1px solid #4ade80;border-radius:4px;font-size:12px;' />" +
+        "<input type='text' id='at-ph-in-purp' placeholder='To&#39;lov maqsadi' style='flex:2;min-width:160px;padding:6px 8px;border:1px solid #4ade80;border-radius:4px;font-size:12px;' />" +
+        "<select id='at-ph-in-st' style='padding:6px 8px;border:1px solid #4ade80;border-radius:4px;font-size:12px;font-weight:700;background:#fff;'>" +
+        "<option value=\"TO'LANDI\">TO'LANDI</option>" +
+        "<option value=\"TO'LANILMAGAN\">TO'LANILMAGAN</option>" +
+        "</select>" +
+        "<button type='button' id='at-ph-in-save' style='padding:6px 14px;border:none;border-radius:4px;background:#16a34a;color:#fff;font-size:12px;font-weight:800;cursor:pointer;'>Saqlash</button>" +
+        "</div>" +
+        "<div style='overflow-x:auto;border:1px solid #e2e8f0;border-radius:4px;'>" +
+        "<table style='width:100%;border-collapse:collapse;font-size:12px;'>" +
+        "<thead><tr style='background:#f8fafc;border-bottom:1px solid #cbd5e1;color:#475569;'>" +
+        "<th style='padding:8px 9px;text-align:left;'>Hujjat turi</th>" +
+        "<th style='padding:8px 9px;text-align:left;'>Raqam</th>" +
+        "<th style='padding:8px 9px;text-align:left;'>Vaqt</th>" +
+        "<th style='padding:8px 9px;text-align:left;'>Tashkilot</th>" +
+        "<th style='padding:8px 9px;text-align:left;'>Qarama-qarshi tomon</th>" +
+        "<th style='padding:8px 9px;text-align:right;'>Kelmoqda</th>" +
+        "<th style='padding:8px 9px;text-align:left;'>To'lov maqsadi</th>" +
+        "<th style='padding:8px 9px;text-align:left;'>Holat</th>" +
+        "<th style='padding:8px 9px;text-align:center;'>Olgan tovar</th>" +
+        "</tr></thead><tbody>" +
+        (rowsHtml || "<tr><td colspan='9' style='padding:14px;text-align:center;color:#64748b;'>Pul kirimlar topilmadi</td></tr>") +
+        "</tbody></table></div>";
+
+      existing.dataset.atRendered = "1";
+
+      document.getElementById("at-ph-toggle-form").onclick = function () {
+        var box = document.getElementById("at-ph-add-box");
+        box.style.display = box.style.display === "none" ? "flex" : "none";
+      };
+
+      document.getElementById("at-ph-search").oninput = function () {
+        renderPaymentsHistoryPanel(true);
+      };
+
+      document.getElementById("at-ph-in-save").onclick = function () {
+        var cName = (document.getElementById("at-ph-in-cust").value || "").trim();
+        var amt = toNum(document.getElementById("at-ph-in-amt").value);
+        var dt = (document.getElementById("at-ph-in-dt").value || "").trim() || nowDateTimeStr();
+        var purp = (document.getElementById("at-ph-in-purp").value || "").trim();
+        var st = document.getElementById("at-ph-in-st").value;
+        if (!cName || !amt) return;
+        addIncomingPayment(cName, amt, dt, purp, st);
+        renderPaymentsHistoryPanel(true);
+      };
+
+      existing.onclick = function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest("[data-pdf-cust]") : null;
+        if (btn) {
+          ev.preventDefault();
+          openCustomerProductsPdf(btn.getAttribute("data-pdf-cust"), null);
+        }
+      };
+    } finally {
+      isRendering = false;
+    }
+  }
+
+  document.addEventListener("click", function (ev) {
+    var t = ev.target;
+    if (t && (t.textContent || "").trim() === "To'lovlar tarixi") {
+      setTimeout(function () { renderPaymentsHistoryPanel(true); }, 60);
+    } else if (t && (t.textContent || "").trim() === "Qarzdor mijozlar") {
+      var box = document.getElementById(CONTAINER_ID);
+      if (box) box.style.display = "none";
+    }
+  }, true);
+
+  if (document.body) renderPaymentsHistoryPanel(false);
+  else document.addEventListener("DOMContentLoaded", function () { renderPaymentsHistoryPanel(false); });
+})();
 
   </script>
 </body>
