@@ -24183,6 +24183,264 @@
   if (document.body) init();
   else document.addEventListener("DOMContentLoaded", init);
 })();
+(function () {
+  if (window.__asiatechExactOrderCalcReady) return;
+  window.__asiatechExactOrderCalcReady = true;
+
+  var BOX_ID = "asiatech-exact-order-calc-box";
+  var isCalcRunning = false;
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function toNum(v) {
+    if (typeof v === "number") return isFinite(v) ? v : 0;
+    var s = String(v || "")
+      .replace(/so'm/gi, "")
+      .replace(/\s+/g, "")
+      .replace(/,/g, ".")
+      .replace(/[^\d.-]/g, "");
+    var n = parseFloat(s);
+    return isFinite(n) ? n : 0;
+  }
+
+  function fmtSum(n) {
+    var val = Math.round(toNum(n));
+    return String(val).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function normPhone9(p) {
+    return String(p || "").replace(/[^\d]/g, "").slice(-9);
+  }
+
+  function findOrderModal() {
+    var els = document.querySelectorAll("div, section");
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (!el || el.offsetWidth < 520 || el.offsetHeight < 360) continue;
+      var txt = el.textContent || "";
+      if (
+        txt.indexOf("Xaridor buyurtmasi") !== -1 &&
+        txt.indexOf("To'langan summa") !== -1 &&
+        txt.indexOf("Pozitsiyalar") !== -1 &&
+        txt.length < 9000
+      ) {
+        return el;
+      }
+    }
+    return null;
+  }
+
+  function calcPositionsSum(modal) {
+    var sum = 0;
+    var rows = modal.querySelectorAll("table tbody tr");
+    if (rows.length > 0) {
+      for (var r = 0; r < rows.length; r++) {
+        var tr = rows[r];
+        var nums = tr.querySelectorAll("input[type='number'], input:not([type='text'])");
+        var qty = 0;
+        var price = 0;
+        var disc = 0;
+        var discType = "%";
+
+        var sel = tr.querySelector("select");
+        if (sel && sel.value) discType = sel.value;
+
+        var rowInputs = tr.querySelectorAll("input");
+        var numVals = [];
+        for (var k = 0; k < rowInputs.length; k++) {
+          var ph = String(rowInputs[k].getAttribute("placeholder") || "").toLowerCase();
+          if (ph.indexOf("nom") !== -1 || ph.indexOf("kirit") !== -1) continue;
+          numVals.push(toNum(rowInputs[k].value));
+        }
+
+        if (numVals.length >= 2) {
+          qty = numVals[0] > 0 ? numVals[0] : 0;
+          price = numVals[1] > 0 ? numVals[1] : 0;
+          disc = numVals.length >= 3 ? Math.max(0, numVals[2]) : 0;
+        } else if (nums.length >= 2) {
+          qty = toNum(nums[0].value);
+          price = toNum(nums[1].value);
+        }
+
+        var line = qty * price;
+        if (disc > 0) {
+          if (discType.indexOf("%") !== -1) {
+            line = line * (1 - Math.min(100, disc) / 100);
+          } else {
+            line = Math.max(0, line - disc);
+          }
+        }
+        sum += line;
+      }
+    }
+    if (sum > 0) return sum;
+
+    var m = (modal.textContent || "").match(/Umumiy summa:\s*([0-9\s.,]+)/i);
+    return m && m[1] ? toNum(m[1]) : 0;
+  }
+
+  function getDeduplicatedOrders() {
+    var seen = {};
+    var list = [];
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (!k || k.indexOf("backup") !== -1) continue;
+      var low = k.toLowerCase();
+      if (low.indexOf("order") === -1 && low.indexOf("buyurtma") === -1) continue;
+      try {
+        var parsed = JSON.parse(localStorage.getItem(k) || "null");
+        var arr = Array.isArray(parsed)
+          ? parsed
+          : (parsed && Array.isArray(parsed.orders) ? parsed.orders : null);
+        if (!arr) continue;
+        for (var j = 0; j < arr.length; j++) {
+          var o = arr[j];
+          if (!o || typeof o !== "object") continue;
+          var key = [
+            String(o.id || ""),
+            String(o.number || o.num || ""),
+            String(o.date || o.createdAt || ""),
+            String(o.customer || o.mijoz || ""),
+            String(Math.round(toNum(o.total || o.summa || 0)))
+          ].join("|");
+          if (seen[key]) continue;
+          seen[key] = true;
+          list.push(o);
+        }
+      } catch (e) {}
+    }
+    return list;
+  }
+
+  function computeCustomerDebt(name, phone, modalText) {
+    var nameLow = String(name || "").trim().toLowerCase();
+    var ph9 = normPhone9(phone);
+    var orders = getDeduplicatedOrders();
+
+    var totalDebt = 0;
+    var matchedCount = 0;
+    var latestNum = "";
+    var latestDate = "";
+
+    for (var i = 0; i < orders.length; i++) {
+      var o = orders[i];
+      var oCust = String(o.customer || o.client || o.mijoz || "").trim().toLowerCase();
+      var oPh9 = normPhone9(o.phone || o.telefon || "");
+
+      var byPhone = ph9 && oPh9 && ph9 === oPh9;
+      var byName = nameLow && oCust && (oCust === nameLow || oCust.indexOf(nameLow) !== -1 || nameLow.indexOf(oCust) !== -1);
+      if (!byPhone && !byName) continue;
+
+      matchedCount++;
+      var tot = toNum(o.total || o.summa || 0);
+      var pd = toNum(o.paid || o.tolangan || 0);
+      var debt = Math.max(0, tot - pd);
+      totalDebt += debt;
+
+      var dt = String(o.date || o.createdAt || o.sana || "").trim();
+      if (dt && (!latestDate || dt >= latestDate)) {
+        latestDate = dt;
+        latestNum = String(o.number || o.num || o.id || "");
+      }
+    }
+
+    if (matchedCount === 0) {
+      var mWarn = String(modalText || "").match(/Qarzi:\s*([0-9\s.,]+)/i);
+      if (mWarn && mWarn[1]) totalDebt = toNum(mWarn[1]);
+    }
+
+    return {
+      debt: Math.max(0, totalDebt),
+      lastNum: latestNum,
+      lastDate: latestDate
+    };
+  }
+
+  function renderExactCalc() {
+    if (isCalcRunning || !document.body) return;
+    var modal = findOrderModal();
+    if (!modal) return;
+
+    isCalcRunning = true;
+    try {
+      var inputs = modal.querySelectorAll("input");
+      var custName = "";
+      var phone = "";
+      var paidInput = null;
+
+      for (var i = 0; i < inputs.length; i++) {
+        var inp = inputs[i];
+        var val = (inp.value || "").trim();
+        var labelTxt = ((inp.parentElement && inp.parentElement.textContent) || "").toLowerCase();
+
+        if (labelTxt.indexOf("telefon") !== -1 || val.indexOf("+998") !== -1) {
+          phone = val;
+        } else if (labelTxt.indexOf("to'langan summa") !== -1 || labelTxt.indexOf("tolangan summa") !== -1) {
+          paidInput = inp;
+        } else if (
+          labelTxt.indexOf("kontragent") !== -1 ||
+          (val && !custName && val.indexOf("ASIA TECH") === -1 && val.indexOf("Asosiy ombor") === -1 && val.indexOf("Ofis") === -1 && !/^\d{2}\.\d{2}\.\d{4}/.test(val) && !/^\d+$/.test(val))
+        ) {
+          custName = val;
+        }
+      }
+
+      var posSum = calcPositionsSum(modal);
+      var paidNow = paidInput ? Math.max(0, toNum(paidInput.value)) : 0;
+      var newOrderDebt = Math.max(0, posSum - paidNow);
+      var prevInfo = computeCustomerDebt(custName, phone, modal.textContent || "");
+      var totalAccount = prevInfo.debt + newOrderDebt;
+
+      var anchor = paidInput ? (paidInput.closest("div") || paidInput.parentElement) : null;
+      if (!anchor || !anchor.parentNode) return;
+
+      var box = document.getElementById(BOX_ID);
+      if (!box) {
+        box = document.createElement("div");
+        box.id = BOX_ID;
+        box.style.cssText =
+          "margin-top:8px;padding:9px 12px;border-radius:8px;" +
+          "background:#f8fafc;border:1px solid #0284c7;color:#0f172a;font-size:12px;line-height:1.5;";
+        anchor.parentNode.insertBefore(box, anchor.nextSibling);
+      }
+
+      var html =
+        "<div><b>Oxirgi qarzdorlik:</b> <span style='color:#dc2626;font-weight:800;'>" + esc(fmtSum(prevInfo.debt)) + "</span>" +
+        (prevInfo.lastNum ? " <span style='color:#475569;font-size:11px;'>(oxirgi №" + esc(prevInfo.lastNum) + (prevInfo.lastDate ? " • " + esc(prevInfo.lastDate) : "") + ")</span>" : "") +
+        "</div>" +
+        "<div><b>Yangi buyurtma:</b> " + esc(fmtSum(posSum)) +
+        " | <b>To'langan:</b> " + esc(fmtSum(paidNow)) +
+        " | <b>Yangi qoldiq:</b> <span style='color:#ea580c;font-weight:800;'>" + esc(fmtSum(newOrderDebt)) + "</span></div>" +
+        "<div><b>Oxirgi jami hisob:</b> <span style='color:#0284c7;font-weight:900;'>" + esc(fmtSum(totalAccount)) + "</span></div>";
+
+      if (box.innerHTML !== html) box.innerHTML = html;
+    } finally {
+      isCalcRunning = false;
+    }
+  }
+
+  function start() {
+    renderExactCalc();
+    new MutationObserver(function () {
+      if (!isCalcRunning) renderExactCalc();
+    }).observe(document.body, { childList: true, subtree: true });
+    document.addEventListener("input", function () {
+      if (!isCalcRunning) renderExactCalc();
+    }, true);
+    document.addEventListener("change", function () {
+      if (!isCalcRunning) renderExactCalc();
+    }, true);
+  }
+
+  if (document.body) start();
+  else document.addEventListener("DOMContentLoaded", start);
+})();
 
   </script>
 </body>
