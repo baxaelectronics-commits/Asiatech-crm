@@ -24663,6 +24663,301 @@
     document.addEventListener("DOMContentLoaded", renderZakasPdfButtons);
   }
 })();
+(function () {
+  if (window.__asiatechMultiItemZakasPdfReady) return;
+  window.__asiatechMultiItemZakasPdfReady = true;
+
+  var isSyncing = false;
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function toNum(v) {
+    if (typeof v === "number") return isFinite(v) ? v : 0;
+    var s = String(v || "")
+      .replace(/so'm/gi, "")
+      .replace(/\s+/g, "")
+      .replace(/,/g, ".")
+      .replace(/[^\d.-]/g, "");
+    var n = parseFloat(s);
+    return isFinite(n) ? n : 0;
+  }
+
+  function fmtSum(n) {
+    var val = Math.round(toNum(n));
+    return String(val).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function collectAllStorageOrders() {
+    var list = [];
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (!k || k.indexOf("backup") !== -1) continue;
+      var low = k.toLowerCase();
+      if (low.indexOf("order") === -1 && low.indexOf("buyurtma") === -1 && low.indexOf("sale") === -1) continue;
+      try {
+        var parsed = JSON.parse(localStorage.getItem(k) || "null");
+        var arr = Array.isArray(parsed)
+          ? parsed
+          : (parsed && Array.isArray(parsed.orders) ? parsed.orders : null);
+        if (!arr) continue;
+        for (var j = 0; j < arr.length; j++) {
+          if (arr[j] && typeof arr[j] === "object") list.push(arr[j]);
+        }
+      } catch (e) {}
+    }
+    return list;
+  }
+
+  function extractOrderItems(order) {
+    var raw =
+      (order && Array.isArray(order.items) && order.items) ||
+      (order && Array.isArray(order.products) && order.products) ||
+      (order && Array.isArray(order.tovarlar) && order.tovarlar) ||
+      (order && Array.isArray(order.positions) && order.positions) ||
+      [];
+    var items = [];
+    for (var i = 0; i < raw.length; i++) {
+      var it = raw[i];
+      if (!it || typeof it !== "object") continue;
+      var name = String(it.name || it.title || it.nomi || it.tovar || it.productName || "").trim();
+      if (!name) name = "Mahsulot #" + (i + 1);
+      var qty = Math.max(1, toNum(it.qty || it.quantity || it.soni || it.count || 1));
+      var price = Math.max(0, toNum(it.price || it.narx || it.sellPrice || it.unitPrice || 0));
+      var total = toNum(it.total || it.summa || it.sum || (qty * price));
+      if (!price && total && qty) price = total / qty;
+      items.push({ name: name, qty: qty, price: price, total: total });
+    }
+    return items;
+  }
+
+  function matchOrderFromStorage(customer, orderNum, orderDate) {
+    var orders = collectAllStorageOrders();
+    var cLow = String(customer || "").trim().toLowerCase();
+    var nClean = String(orderNum || "").replace(/[^\d]/g, "");
+    var dClean = String(orderDate || "").trim();
+
+    for (var i = 0; i < orders.length; i++) {
+      var o = orders[i];
+      var oNum = String(o.number || o.num || o.raqam || o.id || "").replace(/[^\d]/g, "");
+      var oCust = String(o.customer || o.client || o.mijoz || "").trim().toLowerCase();
+      var oDt = String(o.date || o.createdAt || o.sana || "").trim();
+
+      if (nClean && oNum && nClean === oNum) return o;
+      if (dClean && oDt && oDt.indexOf(dClean) !== -1 && (!cLow || oCust.indexOf(cLow) !== -1)) return o;
+    }
+
+    if (cLow) {
+      for (var k = 0; k < orders.length; k++) {
+        var ok = orders[k];
+        var okCust = String(ok.customer || ok.client || ok.mijoz || "").trim().toLowerCase();
+        if (okCust === cLow || okCust.indexOf(cLow) !== -1) return ok;
+      }
+    }
+    return null;
+  }
+
+  function getCardFullRecord(card) {
+    var lines = (card.innerText || "").split("\n").map(function (s) { return s.trim(); }).filter(Boolean);
+    var header = lines[0] || "Buyurtma";
+
+    var mNum = header.match(/№\s*([0-9A-Za-z_-]+)/);
+    var orderNum = (mNum && mNum[1] && mNum[1] !== "—") ? mNum[1] : "";
+
+    var mDate = header.match(/(\d{2}\.\d{2}\.\d{4}(?:\s+\d{2}:\d{2})?)/);
+    var orderDate = mDate ? mDate[1] : new Date().toLocaleString();
+
+    var customer = header
+      .replace(/^№[—\-\s0-9A-Za-z]*/i, "")
+      .replace(/\(.*$/, "")
+      .trim() || "Mijoz";
+
+    var stored = matchOrderFromStorage(customer, orderNum, orderDate);
+    if (stored && !orderNum) {
+      orderNum = String(stored.number || stored.num || stored.raqam || stored.id || "YANGI");
+    }
+    if (!orderNum) orderNum = "YANGI";
+
+    var items = stored ? extractOrderItems(stored) : [];
+    if (!items.length) {
+      var trs = card.querySelectorAll("table tbody tr");
+      for (var i = 0; i < trs.length; i++) {
+        var tds = trs[i].querySelectorAll("td");
+        if (tds.length < 4) continue;
+        var rawName = (tds[0].textContent || "").trim();
+        if (rawName && rawName.indexOf("Buyurtma №— tovari") === -1) {
+          var qty = Math.max(1, toNum(tds[1].textContent));
+          var price = toNum(tds[2].textContent);
+          var total = toNum(tds[3].textContent) || (qty * price);
+          items.push({ name: rawName, qty: qty, price: price, total: total });
+        }
+      }
+    }
+
+    if (!items.length) {
+      items.push({
+        name: "Tovarlar kiritilmagan (Buyurtma / Zakas №" + orderNum + ")",
+        qty: 1,
+        price: 0,
+        total: 0
+      });
+    }
+
+    var statusText = String((stored && stored.status) || "Yangi").trim() || "Yangi";
+
+    return {
+      orderNum: orderNum,
+      orderDate: orderDate,
+      customer: customer,
+      status: statusText,
+      items: items
+    };
+  }
+
+  function openDetailedProductsPdf(records) {
+    var w = window.open("", "_blank", "width=920,height=940");
+    if (!w) return;
+
+    var grandTotal = 0;
+    var blocksHtml = "";
+
+    for (var r = 0; r < records.length; r++) {
+      var rec = records[r];
+      var orderSum = 0;
+      var itemRows = "";
+
+      for (var i = 0; i < rec.items.length; i++) {
+        var it = rec.items[i];
+        var lineSum = toNum(it.total) || (toNum(it.qty) * toNum(it.price));
+        orderSum += lineSum;
+        itemRows +=
+          "<tr>" +
+          "<td style='padding:7px 8px;border:1px solid #cbd5e1;text-align:center;'>" + (i + 1) + "</td>" +
+          "<td style='padding:7px 8px;border:1px solid #cbd5e1;font-weight:700;color:#0f172a;'>" + esc(it.name) + "</td>" +
+          "<td style='padding:7px 8px;border:1px solid #cbd5e1;text-align:center;'>" + esc(it.qty) + " dona</td>" +
+          "<td style='padding:7px 8px;border:1px solid #cbd5e1;text-align:right;'>" + esc(fmtSum(it.price)) + "</td>" +
+          "<td style='padding:7px 8px;border:1px solid #cbd5e1;text-align:right;font-weight:800;'>" + esc(fmtSum(lineSum)) + "</td>" +
+          "</tr>";
+      }
+
+      grandTotal += orderSum;
+
+      blocksHtml +=
+        "<div style='border:1px solid #94a3b8;border-radius:8px;margin-bottom:14px;overflow:hidden;'>" +
+        "<div style='background:#f1f5f9;padding:9px 12px;border-bottom:1px solid #cbd5e1;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;'>" +
+        "<div>" +
+        "<b style='font-size:14px;'>Buyurtma / Zakas №" + esc(rec.orderNum) + "</b>" +
+        " <span style='margin-left:8px;padding:2px 8px;border-radius:4px;background:#fef3c7;color:#92400e;font-size:11px;font-weight:800;'>" + esc(rec.status) + "</span>" +
+        "<div style='font-size:12px;color:#334155;margin-top:2px;'>Mijoz: <b>" + esc(rec.customer) + "</b> | Sana: <b>" + esc(rec.orderDate) + "</b> | Tovarlar soni: <b>" + rec.items.length + " xil</b></div>" +
+        "</div>" +
+        "<div style='text-align:right;font-size:13px;font-weight:800;color:#0284c7;'>Zakas jami: " + esc(fmtSum(orderSum)) + "</div>" +
+        "</div>" +
+        "<table style='width:100%;border-collapse:collapse;font-size:12px;'>" +
+        "<thead><tr style='background:#f8fafc;'>" +
+        "<th style='padding:6px 8px;border:1px solid #cbd5e1;width:42px;'>#</th>" +
+        "<th style='padding:6px 8px;border:1px solid #cbd5e1;text-align:left;'>Mahsulot nomi</th>" +
+        "<th style='padding:6px 8px;border:1px solid #cbd5e1;width:90px;'>Miqdori</th>" +
+        "<th style='padding:6px 8px;border:1px solid #cbd5e1;width:130px;text-align:right;'>Narxi</th>" +
+        "<th style='padding:6px 8px;border:1px solid #cbd5e1;width:140px;text-align:right;'>Jami</th>" +
+        "</tr></thead><tbody>" + itemRows + "</tbody></table>" +
+        "</div>";
+    }
+
+    w.document.open();
+    w.document.write(
+      "<!DOCTYPE html><html><head><title>ASIATECH — Buyurtma / Zakas (Yangi) Tovarlar PDF</title>" +
+      "<style>body{font-family:\"Segoe UI\",Arial,sans-serif;padding:18px;color:#0f172a;}@media print{button{display:none;}}</style></head><body>" +
+      "<div style='display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:10px;margin-bottom:14px;'>" +
+      "<div>" +
+      "<h2 style='margin:0;font-size:18px;'>ASIATECH — Mijozga sotilgan mahsulotlar (Buyurtma / Zakas — Yangi)</h2>" +
+      "<div style='font-size:12px;color:#334155;margin-top:4px;'>Sana: <b>" + esc(new Date().toLocaleString()) + "</b> | Zakaslar: <b>" + records.length + " ta</b></div>" +
+      "</div>" +
+      "<button onclick='window.print()' style='padding:8px 14px;background:#0284c7;color:#fff;border:none;border-radius:6px;font-weight:700;cursor:pointer;'>PDF saqlash / Chop etish</button>" +
+      "</div>" +
+      blocksHtml +
+      "<div style='text-align:right;font-size:15px;font-weight:900;margin-top:8px;'>Umumiy jami: " + esc(fmtSum(grandTotal)) + "</div>" +
+      "</body></html>"
+    );
+    w.document.close();
+    w.focus();
+  }
+
+  function findCards() {
+    var cards = [];
+    var all = document.querySelectorAll("div, section, article");
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (!el || !el.querySelector("table")) continue;
+      var txt = el.textContent || "";
+      if (txt.indexOf("Olgan mahsuloti") !== -1 && txt.indexOf("Summa:") !== -1 && txt.length < 1800) {
+        cards.push(el);
+      }
+    }
+    return cards;
+  }
+
+  function hydrateCardsAndButtons() {
+    if (isSyncing || !document.body) return;
+    if ((document.body.textContent || "").indexOf("Mijozlar buyurtmalari") === -1) return;
+
+    isSyncing = true;
+    try {
+      var cards = findCards();
+      for (var c = 0; c < cards.length; c++) {
+        var card = cards[c];
+        var rec = getCardFullRecord(card);
+
+        var firstTd = card.querySelector("table tbody tr td");
+        if (firstTd && (firstTd.textContent || "").indexOf("Buyurtma №— tovari") !== -1 && rec.items.length > 0) {
+          firstTd.textContent = rec.items.map(function (it) { return it.name + " (" + it.qty + " dona)"; }).join(", ");
+        }
+
+        var btn = card.querySelector(".at-zakas-card-pdf-btn");
+        if (!btn) {
+          btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "at-zakas-card-pdf-btn";
+          btn.style.cssText =
+            "margin:6px 0 0 0;padding:4px 10px;border:1px solid #0284c7;border-radius:6px;" +
+            "background:#ffffff;color:#0369a1;font-size:11px;font-weight:800;cursor:pointer;";
+          card.appendChild(btn);
+        }
+        btn.textContent = "PDF (Zakas — " + rec.status + ", " + rec.items.length + " xil tovar)";
+        (function (cardRef) {
+          btn.onclick = function (ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            openDetailedProductsPdf([getCardFullRecord(cardRef)]);
+          };
+        })(card);
+      }
+
+      var allBtn = document.getElementById("at-zakas-all-pdf");
+      if (allBtn) {
+        allBtn.onclick = function () {
+          var recs = findCards().map(getCardFullRecord);
+          openDetailedProductsPdf(recs);
+        };
+      }
+    } finally {
+      isSyncing = false;
+    }
+  }
+
+  if (document.body) {
+    hydrateCardsAndButtons();
+    new MutationObserver(function () {
+      if (!isSyncing) hydrateCardsAndButtons();
+    }).observe(document.body, { childList: true, subtree: true });
+  } else {
+    document.addEventListener("DOMContentLoaded", hydrateCardsAndButtons);
+  }
+})();
 
   </script>
 </body>
