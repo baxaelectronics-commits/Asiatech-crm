@@ -25770,6 +25770,272 @@
     document.addEventListener("DOMContentLoaded", syncHeaderBadge);
   }
 })();
+(function () {
+  if (window.__asiatechImeiDebtLockTaskReady) return;
+  window.__asiatechImeiDebtLockTaskReady = true;
+
+  var IMEI_KEY = "asiatech_imei_debt_locks_v1";
+  var PANEL_ID = "asiatech-tasks-imei-lock-panel";
+  var isRendering = false;
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function cleanImei(v) {
+    return String(v || "").replace(/[^\d]/g, "").slice(0, 15);
+  }
+
+  function toNum(v) {
+    if (typeof v === "number") return isFinite(v) ? v : 0;
+    var s = String(v || "")
+      .replace(/so'm/gi, "")
+      .replace(/\s+/g, "")
+      .replace(/,/g, ".")
+      .replace(/[^\d.-]/g, "");
+    var n = parseFloat(s);
+    return isFinite(n) ? n : 0;
+  }
+
+  function fmtSum(n) {
+    return String(Math.round(toNum(n))).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function pad2(n) {
+    return n < 10 ? "0" + n : String(n);
+  }
+
+  function nowStr() {
+    var d = new Date();
+    return (
+      pad2(d.getDate()) + "." + pad2(d.getMonth() + 1) + "." + d.getFullYear() +
+      " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes())
+    );
+  }
+
+  function loadLocks() {
+    try {
+      var arr = JSON.parse(localStorage.getItem(IMEI_KEY) || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveLocks(list) {
+    try {
+      localStorage.setItem(IMEI_KEY, JSON.stringify(list || []));
+    } catch (e) {}
+  }
+
+  function isTasksSectionActive() {
+    if (!document.body) return false;
+    var txt = document.body.textContent || "";
+    var activeTab = false;
+    var els = document.querySelectorAll("a, button, div, span, li");
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (!el || el.children.length > 0) continue;
+      var t = (el.textContent || "").trim();
+      var rect = el.getBoundingClientRect();
+      if (t === "Vazifalar" && rect.top >= 0 && rect.top <= 110) {
+        var bg = window.getComputedStyle(el).backgroundColor || "";
+        if (el.classList.contains("active") || bg.indexOf("2, 132, 199") !== -1 || bg.indexOf("30, 58, 138") !== -1 || bg.indexOf("15, 23, 42") !== -1) {
+          activeTab = true;
+        }
+      }
+    }
+    return activeTab || txt.indexOf("Vazifalar") !== -1 && txt.indexOf("Xaridor buyurtmalari") === -1;
+  }
+
+  function openImeiNoticePdf(rec) {
+    var w = window.open("", "_blank", "width=760,height=640");
+    if (!w) return;
+    w.document.open();
+    w.document.write(
+      "<!DOCTYPE html><html><head><title>IMEI Qarzdorlik Bildirishnomasi</title>" +
+      "<style>body{font-family:\"Segoe UI\",Arial,sans-serif;padding:24px;color:#0f172a;}.box{border:2px solid #dc2626;border-radius:10px;padding:18px;background:#fef2f2;}@media print{button{display:none;}}</style></head><body>" +
+      "<div class='box'>" +
+      "<h2 style='margin:0 0 8px 0;color:#b91c1c;'>ASIATECH — IMEI Qarzdorlik Ogohlantirishi</h2>" +
+      "<p style='font-size:15px;font-weight:800;color:#991b1b;'>Asiatech do'konidan qarzdorligingiz bor, to'lab qo'ying, keyin ochiladi.</p>" +
+      "<p><b>IMEI:</b> <code>" + esc(rec.imei) + "</code> | <b>Model:</b> " + esc(rec.model || "-") + "</p>" +
+      "<p><b>Mijoz:</b> " + esc(rec.customer || "-") + " | <b>Telefon:</b> " + esc(rec.phone || "-") + "</p>" +
+      "<p><b>Qarz summasi:</b> <b style='color:#dc2626;'>" + esc(fmtSum(rec.debt)) + "</b> | <b>Holat:</b> " + esc(rec.status) + "</p>" +
+      "<p style='font-size:12px;color:#475569;'>Sana: " + esc(rec.updatedAt || nowStr()) + "</p>" +
+      "</div><br><button onclick='window.print()' style='padding:8px 14px;background:#0284c7;color:#fff;border:none;border-radius:6px;font-weight:700;cursor:pointer;'>PDF / Chop etish</button>" +
+      "</body></html>"
+    );
+    w.document.close();
+    w.focus();
+  }
+
+  function renderPanel(force) {
+    if (isRendering || !document.body) return;
+    var active = isTasksSectionActive();
+    var panel = document.getElementById(PANEL_ID);
+
+    if (!active) {
+      if (panel) panel.style.display = "none";
+      return;
+    }
+
+    isRendering = true;
+    try {
+      var anchor = null;
+      var els = document.querySelectorAll("h1, h2, h3, div, table");
+      for (var i = 0; i < els.length; i++) {
+        var r = els[i].getBoundingClientRect();
+        if (r.top > 95 && r.top < 360 && els[i].offsetHeight > 20 && els[i].offsetHeight < 160) {
+          anchor = els[i];
+          break;
+        }
+      }
+      if (!anchor || !anchor.parentNode) return;
+
+      if (!panel) {
+        panel = document.createElement("div");
+        panel.id = PANEL_ID;
+        panel.style.cssText =
+          "margin:12px 0;background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;" +
+          "padding:14px;font-family:\"Segoe UI\",Arial,sans-serif;color:#0f172a;";
+        anchor.parentNode.insertBefore(panel, anchor.nextSibling);
+      }
+      panel.style.display = "block";
+      if (!force && panel.dataset.atRendered === "1") return;
+
+      var locks = loadLocks();
+      var lockedCount = locks.filter(function (x) { return x.status === "BLOKLANGAN"; }).length;
+
+      var rowsHtml = "";
+      for (var k = 0; k < locks.length; k++) {
+        var it = locks[k];
+        var isBlocked = it.status === "BLOKLANGAN";
+        rowsHtml +=
+          "<tr style='border-bottom:1px solid #e2e8f0;background:" + (isBlocked ? "#fef2f2" : "#f0fdf4") + ";'>" +
+          "<td style='padding:7px 8px;font-family:monospace;font-weight:800;'>" + esc(it.imei) + "</td>" +
+          "<td style='padding:7px 8px;'>" + esc(it.model || "-") + "</td>" +
+          "<td style='padding:7px 8px;font-weight:700;'>" + esc(it.customer || "-") + "</td>" +
+          "<td style='padding:7px 8px;text-align:right;font-weight:800;color:#dc2626;'>" + esc(fmtSum(it.debt)) + "</td>" +
+          "<td style='padding:7px 8px;text-align:center;'><span style='padding:2px 7px;border-radius:4px;font-size:10.5px;font-weight:800;color:#fff;background:" + (isBlocked ? "#dc2626" : "#16a34a") + ";'>" + esc(it.status) + "</span></td>" +
+          "<td style='padding:7px 8px;text-align:center;white-space:nowrap;'>" +
+          "<button type='button' data-unlock='" + esc(it.imei) + "' style='padding:3px 7px;border:1px solid #86efac;border-radius:4px;background:#dcfce7;color:#166534;font-size:10.5px;font-weight:700;cursor:pointer;margin-right:4px;'>" + (isBlocked ? "To'landi / Ochish" : "Qayta bloklash") + "</button>" +
+          "<button type='button' data-pdf='" + esc(it.imei) + "' style='padding:3px 7px;border:1px solid #93c5fd;border-radius:4px;background:#eff6ff;color:#1d4ed8;font-size:10.5px;font-weight:700;cursor:pointer;'>PDF</button>" +
+          "</td></tr>";
+      }
+
+      panel.innerHTML =
+        "<div style='display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;'>" +
+        "<div><b style='font-size:15px;'>Vazifalar — IMEI Qarzdorlik Blok Nazorati</b>" +
+        "<div style='font-size:11px;color:#64748b;'>Bloklangan IMEI: <b>" + lockedCount + " ta</b> | Jami yozuv: <b>" + locks.length + " ta</b></div></div>" +
+        "<div style='display:flex;gap:6px;align-items:center;'>" +
+        "<input type='text' id='at-imei-chk' maxlength='18' placeholder='IMEI tekshirish (15 raqam)...' style='width:210px;padding:6px 9px;border:1px solid #94a3b8;border-radius:6px;font-size:12px;font-family:monospace;' />" +
+        "<button type='button' id='at-imei-chk-btn' style='padding:6px 12px;border:none;border-radius:6px;background:#0f172a;color:#fff;font-size:12px;font-weight:700;cursor:pointer;'>Tekshirish</button>" +
+        "</div></div>" +
+        "<div id='at-imei-result' style='display:none;margin-bottom:10px;padding:10px 12px;border-radius:8px;font-size:13px;font-weight:700;'></div>" +
+        "<div style='display:flex;flex-wrap:wrap;gap:7px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:10px;margin-bottom:10px;'>" +
+        "<input type='text' id='at-imei-new' maxlength='18' placeholder='IMEI kodi (15 raqam)' style='width:175px;padding:6px 8px;border:1px solid #94a3b8;border-radius:5px;font-size:12px;font-family:monospace;background:#fff;' />" +
+        "<input type='text' id='at-imei-model' placeholder='Telefon modeli' style='width:140px;padding:6px 8px;border:1px solid #94a3b8;border-radius:5px;font-size:12px;background:#fff;' />" +
+        "<input type='text' id='at-imei-cust' placeholder='Mijoz ismi' style='flex:1;min-width:140px;padding:6px 8px;border:1px solid #94a3b8;border-radius:5px;font-size:12px;background:#fff;' />" +
+        "<input type='text' id='at-imei-phone' placeholder='Telefon' style='width:130px;padding:6px 8px;border:1px solid #94a3b8;border-radius:5px;font-size:12px;background:#fff;' />" +
+        "<input type='number' id='at-imei-debt' placeholder='Qarz (so&#39;m)' min='0' step='1000' style='width:130px;padding:6px 8px;border:1px solid #94a3b8;border-radius:5px;font-size:12px;background:#fff;' />" +
+        "<button type='button' id='at-imei-add' style='padding:6px 13px;border:none;border-radius:5px;background:#dc2626;color:#fff;font-size:12px;font-weight:800;cursor:pointer;'>+ IMEI Bloklash</button>" +
+        "</div>" +
+        "<div style='overflow-x:auto;border:1px solid #e2e8f0;border-radius:6px;'>" +
+        "<table style='width:100%;border-collapse:collapse;font-size:12px;'><thead><tr style='background:#f1f5f9;border-bottom:1px solid #cbd5e1;'>" +
+        "<th style='padding:7px 8px;text-align:left;'>IMEI</th><th style='padding:7px 8px;text-align:left;'>Model</th><th style='padding:7px 8px;text-align:left;'>Mijoz</th>" +
+        "<th style='padding:7px 8px;text-align:right;'>Qarz</th><th style='padding:7px 8px;text-align:center;'>Holat</th><th style='padding:7px 8px;text-align:center;'>Amal</th>" +
+        "</tr></thead><tbody id='at-imei-tbody'>" + (rowsHtml || "<tr><td colspan='6' style='padding:12px;text-align:center;color:#64748b;'>Bloklangan IMEI yo'q</td></tr>") + "</tbody></table></div>";
+
+      panel.dataset.atRendered = "1";
+
+      document.getElementById("at-imei-add").onclick = function () {
+        var imei = cleanImei(document.getElementById("at-imei-new").value);
+        if (imei.length < 14) {
+          alert("Kamida 14-15 xonali IMEI kiriting.");
+          return;
+        }
+        var list = loadLocks().filter(function (x) { return x.imei !== imei; });
+        list.unshift({
+          imei: imei,
+          model: (document.getElementById("at-imei-model").value || "").trim(),
+          customer: (document.getElementById("at-imei-cust").value || "").trim(),
+          phone: (document.getElementById("at-imei-phone").value || "").trim(),
+          debt: Math.max(0, toNum(document.getElementById("at-imei-debt").value)),
+          status: "BLOKLANGAN",
+          updatedAt: nowStr()
+        });
+        saveLocks(list);
+        renderPanel(true);
+      };
+
+      document.getElementById("at-imei-chk-btn").onclick = function () {
+        var q = cleanImei(document.getElementById("at-imei-chk").value);
+        var res = document.getElementById("at-imei-result");
+        var list = loadLocks();
+        var hit = null;
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].imei === q) { hit = list[i]; break; }
+        }
+        res.style.display = "block";
+        if (hit && hit.status === "BLOKLANGAN") {
+          res.style.background = "#fef2f2";
+          res.style.border = "2px solid #dc2626";
+          res.style.color = "#991b1b";
+          res.innerHTML = "Asiatech do'konidan qarzdorligingiz bor, to'lab qo'ying, keyin ochiladi. (" + esc(hit.customer || "-") + " • " + esc(fmtSum(hit.debt)) + ")";
+        } else if (hit) {
+          res.style.background = "#f0fdf4";
+          res.style.border = "2px solid #16a34a";
+          res.style.color = "#166534";
+          res.innerHTML = "IMEI " + esc(hit.imei) + " — OCHIQ (qarz yopilgan).";
+        } else {
+          res.style.background = "#f8fafc";
+          res.style.border = "1px solid #cbd5e1";
+          res.style.color = "#334155";
+          res.innerHTML = "Bu IMEI bazada topilmadi.";
+        }
+      };
+
+      document.getElementById("at-imei-tbody").onclick = function (ev) {
+        var t = ev.target;
+        if (!t || !t.getAttribute) return;
+        var unlockImei = t.getAttribute("data-unlock");
+        var pdfImei = t.getAttribute("data-pdf");
+        var list = loadLocks();
+
+        if (unlockImei) {
+          for (var i = 0; i < list.length; i++) {
+            if (list[i].imei === unlockImei) {
+              list[i].status = list[i].status === "BLOKLANGAN" ? "OCHIQ" : "BLOKLANGAN";
+              if (list[i].status === "OCHIQ") list[i].debt = 0;
+              list[i].updatedAt = nowStr();
+            }
+          }
+          saveLocks(list);
+          renderPanel(true);
+        } else if (pdfImei) {
+          var found = list.filter(function (x) { return x.imei === pdfImei; })[0];
+          if (found) openImeiNoticePdf(found);
+        }
+      };
+    } finally {
+      isRendering = false;
+    }
+  }
+
+  document.addEventListener("click", function (ev) {
+    var t = ev.target;
+    if (t && (t.textContent || "").trim() === "Vazifalar") {
+      setTimeout(function () { renderPanel(true); }, 80);
+    }
+  }, true);
+
+  if (document.body) renderPanel(false);
+  else document.addEventListener("DOMContentLoaded", function () { renderPanel(false); });
+})();
 
   </script>
 </body>
