@@ -24594,6 +24594,75 @@
   if (document.body) renderPanel(false);
   else document.addEventListener("DOMContentLoaded", function () { renderPanel(false); });
 })();
+(function () {
+  if (window.__asiatechRenameTasksToContractsReady) return;
+  window.__asiatechRenameTasksToContractsReady = true;
+
+  var TARGET_LABEL = "Mijozlar shartnoma";
+  var busy = false;
+  var rafId = 0;
+
+  function renameTasksTabs() {
+    if (busy || !document.body) return;
+    busy = true;
+    try {
+      var nodes = document.querySelectorAll("a, button, span, div, li");
+      for (var i = 0; i < nodes.length; i++) {
+        var el = nodes[i];
+        if (!el || el.children.length > 0) continue;
+
+        var raw = (el.textContent || "").trim();
+        var isOrig = raw === "Vazifalar" || raw.indexOf("Vazifalar") === 0;
+        var isMarked = el.dataset.atContractTab === "1";
+
+        if (!isOrig && !isMarked) continue;
+
+        var rect = el.getBoundingClientRect();
+        if (rect.top < -5 || rect.top > 130) continue;
+
+        el.dataset.atContractTab = "1";
+        if (el.textContent !== TARGET_LABEL) {
+          el.textContent = TARGET_LABEL;
+        }
+        el.title = "Mijozlar shartnoma (Pasport + Face ID + PDF)";
+
+        if (el.dataset.atContractTabBound !== "1") {
+          el.dataset.atContractTabBound = "1";
+          el.addEventListener("click", function () {
+            var panel = document.getElementById("asiatech-tasks-debt-contract-panel");
+            if (panel) panel.style.display = "block";
+          }, true);
+        }
+      }
+    } finally {
+      busy = false;
+    }
+  }
+
+  function scheduleRename() {
+    if (rafId) return;
+    rafId = window.requestAnimationFrame(function () {
+      rafId = 0;
+      renameTasksTabs();
+    });
+  }
+
+  if (document.body) {
+    renameTasksTabs();
+    new MutationObserver(function (mutations) {
+      for (var i = 0; i < mutations.length; i++) {
+        var t = mutations[i].target;
+        if (t && t.dataset && t.dataset.atContractTab === "1") continue;
+        if (mutations[i].addedNodes && mutations[i].addedNodes.length > 0) {
+          scheduleRename();
+          break;
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  } else {
+    document.addEventListener("DOMContentLoaded", renameTasksTabs);
+  }
+})();
 
   </script>
 </body>
