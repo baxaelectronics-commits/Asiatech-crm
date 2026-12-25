@@ -24441,6 +24441,228 @@
   if (document.body) start();
   else document.addEventListener("DOMContentLoaded", start);
 })();
+(function () {
+  if (window.__asiatechOrderZakasNewPdfReady) return;
+  window.__asiatechOrderZakasNewPdfReady = true;
+
+  var BAR_ID = "asiatech-zakas-new-pdf-bar";
+  var isRendering = false;
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function toNum(v) {
+    if (typeof v === "number") return isFinite(v) ? v : 0;
+    var s = String(v || "")
+      .replace(/so'm/gi, "")
+      .replace(/\s+/g, "")
+      .replace(/,/g, ".")
+      .replace(/[^\d.-]/g, "");
+    var n = parseFloat(s);
+    return isFinite(n) ? n : 0;
+  }
+
+  function fmtSum(n) {
+    var val = Math.round(toNum(n));
+    return String(val).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function collectCardData(card) {
+    var txt = card.innerText || "";
+    var lines = txt.split("\n").map(function (x) { return x.trim(); }).filter(Boolean);
+
+    var header = lines[0] || "Buyurtma";
+    var numMatch = header.match(/№\s*([0-9A-Za-z_-]+)/);
+    var orderNum = numMatch && numMatch[1] && numMatch[1] !== "—" ? numMatch[1] : "YANGI";
+
+    var dateMatch = header.match(/(\d{2}\.\d{2}\.\d{4}(?:\s+\d{2}:\d{2})?)/);
+    var orderDate = dateMatch ? dateMatch[1] : new Date().toLocaleString();
+
+    var customer = header
+      .replace(/^№[—\-\s0-9A-Za-z]*/i, "")
+      .replace(/\(.*$/, "")
+      .trim() || "Mijoz";
+
+    var items = [];
+    var trs = card.querySelectorAll("table tbody tr");
+    for (var i = 0; i < trs.length; i++) {
+      var tds = trs[i].querySelectorAll("td");
+      if (tds.length < 4) continue;
+      var rawName = (tds[0].textContent || "").trim();
+      var name = rawName && rawName.indexOf("Buyurtma №— tovari") === -1
+        ? rawName
+        : ("Buyurtma / Zakas №" + orderNum + " — " + customer);
+      var qty = Math.max(1, toNum(tds[1].textContent));
+      var price = toNum(tds[2].textContent);
+      var total = toNum(tds[3].textContent) || (qty * price);
+      items.push({ name: name, qty: qty, price: price, total: total });
+    }
+
+    if (!items.length) {
+      items.push({
+        name: "Buyurtma / Zakas №" + orderNum + " — " + customer,
+        qty: 1,
+        price: 0,
+        total: 0
+      });
+    }
+
+    return {
+      orderNum: orderNum,
+      orderDate: orderDate,
+      customer: customer,
+      status: "Yangi",
+      items: items
+    };
+  }
+
+  function openZakasPdfWindow(records) {
+    var w = window.open("", "_blank", "width=860,height=920");
+    if (!w) return;
+
+    var grandTotal = 0;
+    var rowsHtml = "";
+    var idx = 0;
+
+    for (var r = 0; r < records.length; r++) {
+      var rec = records[r];
+      for (var i = 0; i < rec.items.length; i++) {
+        idx++;
+        var it = rec.items[i];
+        grandTotal += toNum(it.total);
+        rowsHtml +=
+          "<tr>" +
+          "<td style='padding:7px 8px;border:1px solid #cbd5e1;text-align:center;'>" + idx + "</td>" +
+          "<td style='padding:7px 8px;border:1px solid #cbd5e1;font-weight:700;'>Buyurtma / Zakas №" + esc(rec.orderNum) + "</td>" +
+          "<td style='padding:7px 8px;border:1px solid #cbd5e1;'><span style='display:inline-block;padding:2px 7px;border-radius:4px;background:#fef3c7;color:#92400e;font-weight:800;font-size:11px;'>" + esc(rec.status || "Yangi") + "</span></td>" +
+          "<td style='padding:7px 8px;border:1px solid #cbd5e1;white-space:nowrap;'>" + esc(rec.orderDate) + "</td>" +
+          "<td style='padding:7px 8px;border:1px solid #cbd5e1;font-weight:700;'>" + esc(rec.customer) + "</td>" +
+          "<td style='padding:7px 8px;border:1px solid #cbd5e1;'>" + esc(it.name) + "</td>" +
+          "<td style='padding:7px 8px;border:1px solid #cbd5e1;text-align:center;'>" + esc(it.qty) + " dona</td>" +
+          "<td style='padding:7px 8px;border:1px solid #cbd5e1;text-align:right;'>" + esc(fmtSum(it.price)) + "</td>" +
+          "<td style='padding:7px 8px;border:1px solid #cbd5e1;text-align:right;font-weight:800;'>" + esc(fmtSum(it.total)) + "</td>" +
+          "</tr>";
+      }
+    }
+
+    w.document.open();
+    w.document.write(
+      "<!DOCTYPE html><html><head><title>ASIATECH — Buyurtma / Zakas (Yangi) PDF</title>" +
+      "<style>body{font-family:\"Segoe UI\",Arial,sans-serif;padding:18px;color:#0f172a;}table{width:100%;border-collapse:collapse;font-size:12px;}@media print{button{display:none;}}</style></head><body>" +
+      "<div style='display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:10px;margin-bottom:12px;'>" +
+      "<div>" +
+      "<h2 style='margin:0;font-size:18px;'>ASIATECH — Buyurtma / Zakas (Yangi)</h2>" +
+      "<div style='font-size:12px;color:#334155;margin-top:4px;'>Chop etilgan sana: <b>" + esc(new Date().toLocaleString()) + "</b> | Holat: <b>Yangi</b></div>" +
+      "</div>" +
+      "<button onclick='window.print()' style='padding:8px 14px;background:#0284c7;color:#fff;border:none;border-radius:6px;font-weight:700;cursor:pointer;'>PDF qilib saqlash / Chop etish</button>" +
+      "</div>" +
+      "<table><thead><tr style='background:#f1f5f9;'>" +
+      "<th style='padding:7px 8px;border:1px solid #cbd5e1;'>#</th>" +
+      "<th style='padding:7px 8px;border:1px solid #cbd5e1;'>Buyurtma / Zakas</th>" +
+      "<th style='padding:7px 8px;border:1px solid #cbd5e1;'>Holat</th>" +
+      "<th style='padding:7px 8px;border:1px solid #cbd5e1;'>Sana</th>" +
+      "<th style='padding:7px 8px;border:1px solid #cbd5e1;'>Mijoz</th>" +
+      "<th style='padding:7px 8px;border:1px solid #cbd5e1;'>Mahsulot nomi</th>" +
+      "<th style='padding:7px 8px;border:1px solid #cbd5e1;'>Miqdori</th>" +
+      "<th style='padding:7px 8px;border:1px solid #cbd5e1;'>Narxi</th>" +
+      "<th style='padding:7px 8px;border:1px solid #cbd5e1;'>Jami</th>" +
+      "</tr></thead><tbody>" + rowsHtml + "</tbody></table>" +
+      "<h3 style='text-align:right;margin-top:12px;'>Jami summa: " + esc(fmtSum(grandTotal)) + "</h3>" +
+      "</body></html>"
+    );
+    w.document.close();
+    w.focus();
+  }
+
+  function findOrderCards() {
+    var cards = [];
+    var all = document.querySelectorAll("div, section, article");
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (!el || !el.querySelector("table")) continue;
+      var txt = el.textContent || "";
+      if (txt.indexOf("Olgan mahsuloti") !== -1 && txt.indexOf("Summa:") !== -1 && txt.length < 1500) {
+        cards.push(el);
+      }
+    }
+    return cards;
+  }
+
+  function renderZakasPdfButtons() {
+    if (isRendering || !document.body) return;
+    var pageText = document.body.textContent || "";
+    if (pageText.indexOf("Mijozlar buyurtmalari") === -1) return;
+
+    isRendering = true;
+    try {
+      var cards = findOrderCards();
+      if (!cards.length) return;
+
+      var heading = null;
+      var all = document.querySelectorAll("h1, h2, h3, div");
+      for (var i = 0; i < all.length; i++) {
+        var t = (all[i].textContent || "").trim();
+        if (t.indexOf("Mijozlar — Mijozlar buyurtmalari") !== -1 && all[i].offsetHeight > 0 && all[i].offsetHeight < 140) {
+          heading = all[i];
+          break;
+        }
+      }
+
+      if (heading && heading.parentNode && !document.getElementById(BAR_ID)) {
+        var bar = document.createElement("div");
+        bar.id = BAR_ID;
+        bar.style.cssText =
+          "margin:8px 0 12px 0;padding:10px 12px;border-radius:8px;" +
+          "background:#f0f9ff;border:1px solid #0284c7;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;";
+        bar.innerHTML =
+          "<span style='font-size:12px;font-weight:800;color:#0f172a;'>Buyurtma / Zakas (Yangi) — Mahsulot nomi va sana bilan PDF</span>" +
+          "<button type='button' id='at-zakas-all-pdf' style='padding:6px 12px;border:none;border-radius:6px;background:#0284c7;color:#fff;font-size:12px;font-weight:700;cursor:pointer;'>Barchasini PDF qilish</button>";
+        heading.parentNode.insertBefore(bar, heading.nextSibling);
+
+        document.getElementById("at-zakas-all-pdf").onclick = function () {
+          var recs = findOrderCards().map(collectCardData);
+          openZakasPdfWindow(recs);
+        };
+      }
+
+      for (var c = 0; c < cards.length; c++) {
+        var card = cards[c];
+        if (card.querySelector(".at-zakas-card-pdf-btn")) continue;
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "at-zakas-card-pdf-btn";
+        btn.textContent = "PDF (Zakas — Yangi)";
+        btn.style.cssText =
+          "margin:6px 0 0 0;padding:4px 10px;border:1px solid #0284c7;border-radius:6px;" +
+          "background:#ffffff;color:#0369a1;font-size:11px;font-weight:800;cursor:pointer;";
+        (function (cardRef) {
+          btn.onclick = function (ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            openZakasPdfWindow([collectCardData(cardRef)]);
+          };
+        })(card);
+        card.appendChild(btn);
+      }
+    } finally {
+      isRendering = false;
+    }
+  }
+
+  if (document.body) {
+    renderZakasPdfButtons();
+    new MutationObserver(function () {
+      if (!isRendering) renderZakasPdfButtons();
+    }).observe(document.body, { childList: true, subtree: true });
+  } else {
+    document.addEventListener("DOMContentLoaded", renderZakasPdfButtons);
+  }
+})();
 
   </script>
 </body>
