@@ -23978,6 +23978,211 @@
     document.addEventListener("DOMContentLoaded", bindTopButton);
   }
 })();
+(function () {
+  if (window.__asiatechNewOrderLatestDebtReady) return;
+  window.__asiatechNewOrderLatestDebtReady = true;
+
+  var BOX_ID = "asiatech-latest-debt-summary-box";
+  var PAYMENTS_LOG_KEY = "asiatech_debt_sequential_payments_v1";
+  var isUpdating = false;
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function toNum(v) {
+    if (typeof v === "number") return isFinite(v) ? v : 0;
+    var s = String(v || "")
+      .replace(/so'm/gi, "")
+      .replace(/\s+/g, "")
+      .replace(/,/g, ".")
+      .replace(/[^\d.-]/g, "");
+    var n = parseFloat(s);
+    return isFinite(n) ? n : 0;
+  }
+
+  function fmtSum(n) {
+    var val = Math.round(toNum(n));
+    return String(val).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function normPhone(p) {
+    return String(p || "").replace(/[^\d]/g, "").slice(-9);
+  }
+
+  function collectOrdersFromStorage() {
+    var seen = {};
+    var out = [];
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (!k || k.indexOf("backup") !== -1) continue;
+      var low = k.toLowerCase();
+      if (low.indexOf("order") === -1 && low.indexOf("buyurtma") === -1) continue;
+      try {
+        var parsed = JSON.parse(localStorage.getItem(k) || "null");
+        var arr = Array.isArray(parsed)
+          ? parsed
+          : (parsed && Array.isArray(parsed.orders) ? parsed.orders : null);
+        if (!arr) continue;
+        for (var j = 0; j < arr.length; j++) {
+          var o = arr[j];
+          if (!o || typeof o !== "object") continue;
+          var sig = String(o.number || o.id || j) + "|" + String(o.date || "") + "|" + String(o.customer || o.mijoz || "");
+          if (seen[sig]) continue;
+          seen[sig] = true;
+          out.push(o);
+        }
+      } catch (e) {}
+    }
+    return out;
+  }
+
+  function getLatestDebtForCustomer(name, phone, warnText) {
+    var nameLow = String(name || "").trim().toLowerCase();
+    var ph9 = normPhone(phone);
+    var orders = collectOrdersFromStorage();
+
+    var orderDebt = 0;
+    var lastDate = "";
+    var lastNum = "";
+
+    for (var i = 0; i < orders.length; i++) {
+      var o = orders[i];
+      var oCust = String(o.customer || o.client || o.mijoz || "").trim().toLowerCase();
+      var oPh = normPhone(o.phone || o.telefon || "");
+      var matchName = nameLow && oCust && (oCust === nameLow || oCust.indexOf(nameLow) !== -1 || nameLow.indexOf(oCust) !== -1);
+      var matchPhone = ph9 && oPh && oPh === ph9;
+      if (!matchName && !matchPhone) continue;
+
+      var tot = toNum(o.total || o.summa || 0);
+      var pd = toNum(o.paid || o.tolangan || 0);
+      orderDebt += Math.max(0, tot - pd);
+      var dt = String(o.date || o.createdAt || o.sana || "").trim();
+      if (dt && (!lastDate || dt > lastDate)) {
+        lastDate = dt;
+        lastNum = String(o.number || o.num || o.id || "");
+      }
+    }
+
+    var paidLogSum = 0;
+    try {
+      var logs = JSON.parse(localStorage.getItem(PAYMENTS_LOG_KEY) || "[]");
+      if (Array.isArray(logs)) {
+        for (var l = 0; l < logs.length; l++) {
+          var lg = logs[l];
+          var lCust = String(lg.customer || "").trim().toLowerCase();
+          if (nameLow && lCust && (lCust === nameLow || lCust.indexOf(nameLow) !== -1)) {
+            paidLogSum += toNum(lg.amount || 0);
+          }
+        }
+      }
+    } catch (e) {}
+
+    var warnDebt = 0;
+    var mWarn = String(warnText || "").match(/Qarzi:\s*([0-9\s.,]+)/i);
+    if (mWarn && mWarn[1]) warnDebt = toNum(mWarn[1]);
+
+    var latestDebt = orderDebt > 0 ? Math.max(0, orderDebt - paidLogSum) : warnDebt;
+    return {
+      latestDebt: latestDebt,
+      lastDate: lastDate || "Sana ko'rsatilmagan",
+      lastNum: lastNum
+    };
+  }
+
+  function findOrderModal() {
+    var all = document.querySelectorAll("div, section");
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (!el || el.offsetWidth < 500 || el.offsetHeight < 350) continue;
+      var txt = el.textContent || "";
+      if (txt.indexOf("Xaridor buyurtmasi") !== -1 && txt.indexOf("To'langan summa") !== -1 && txt.length < 6000) {
+        return el;
+      }
+    }
+    return null;
+  }
+
+  function syncOrderModalLatestDebt() {
+    if (isUpdating || !document.body) return;
+    var modal = findOrderModal();
+    if (!modal) return;
+
+    isUpdating = true;
+    try {
+      var inputs = modal.querySelectorAll("input");
+      var custName = "";
+      var phone = "";
+      var paidInput = null;
+
+      for (var i = 0; i < inputs.length; i++) {
+        var inp = inputs[i];
+        var val = (inp.value || "").trim();
+        var prevTxt = ((inp.parentElement && inp.parentElement.textContent) || "").toLowerCase();
+        if (val.indexOf("+998") !== -1 || prevTxt.indexOf("telefon") !== -1) {
+          phone = val;
+        } else if (prevTxt.indexOf("to'langan summa") !== -1 || prevTxt.indexOf("tolangan summa") !== -1) {
+          paidInput = inp;
+        } else if (val && val.length > 2 && val.indexOf("ASIA TECH") === -1 && val.indexOf("Asosiy ombor") === -1 && val.indexOf("Ofis") === -1 && !/^\d{2}\.\d{2}\.\d{4}/.test(val) && !/^\d+$/.test(val)) {
+          if (!custName) custName = val;
+        }
+      }
+
+      var modalText = modal.textContent || "";
+      var mTotal = modalText.match(/Umumiy summa:\s*([0-9\s.,]+)/i);
+      var orderTotal = mTotal ? toNum(mTotal[1]) : 0;
+      var paidNow = paidInput ? toNum(paidInput.value) : 0;
+      var currentOrderDebt = Math.max(0, orderTotal - paidNow);
+
+      var info = getLatestDebtForCustomer(custName, phone, modalText);
+      var combinedAccount = info.latestDebt + currentOrderDebt;
+
+      var paidAnchor = paidInput ? (paidInput.closest("div") || paidInput.parentElement) : null;
+      if (!paidAnchor || !paidAnchor.parentNode) return;
+
+      var box = document.getElementById(BOX_ID);
+      if (!box) {
+        box = document.createElement("div");
+        box.id = BOX_ID;
+        box.style.cssText =
+          "margin-top:8px;padding:9px 12px;border-radius:8px;" +
+          "background:#eff6ff;border:1px solid #3b82f6;color:#0f172a;font-size:12px;line-height:1.45;";
+        paidAnchor.parentNode.insertBefore(box, paidAnchor.nextSibling);
+      }
+
+      var nextHtml =
+        "<div><b>Oxirgi qarzdorlik:</b> <span style='color:#dc2626;font-weight:800;'>" + esc(fmtSum(info.latestDebt)) + "</span>" +
+        (info.lastNum ? " <span style='color:#475569;font-size:11px;'>(oxirgi №" + esc(info.lastNum) + " • " + esc(info.lastDate) + ")</span>" : "") +
+        "</div>" +
+        "<div><b>Yangi buyurtma hisobi:</b> " + esc(fmtSum(currentOrderDebt)) +
+        " | <b>Oxirgi jami hisob:</b> <span style='color:#0284c7;font-weight:800;'>" + esc(fmtSum(combinedAccount)) + "</span></div>";
+
+      if (box.innerHTML !== nextHtml) {
+        box.innerHTML = nextHtml;
+      }
+    } finally {
+      isUpdating = false;
+    }
+  }
+
+  function init() {
+    syncOrderModalLatestDebt();
+    var obs = new MutationObserver(function () {
+      if (!isUpdating) syncOrderModalLatestDebt();
+    });
+    obs.observe(document.body, { childList: true, subtree: true });
+    document.addEventListener("input", function () {
+      if (!isUpdating) syncOrderModalLatestDebt();
+    }, true);
+  }
+
+  if (document.body) init();
+  else document.addEventListener("DOMContentLoaded", init);
+})();
 
   </script>
 </body>
