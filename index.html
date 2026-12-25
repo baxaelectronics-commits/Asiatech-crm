@@ -21890,6 +21890,489 @@
   else document.addEventListener("DOMContentLoaded", hydrateCrmDebtRows);
   setInterval(hydrateCrmDebtRows, 1400);
 })();
+(function () {
+  if (window.__asiatechStableCrmDebtTimelineReady) return;
+  window.__asiatechStableCrmDebtTimelineReady = true;
+
+  var PAYMENTS_LOG_KEY = "asiatech_debt_sequential_payments_v1";
+  var DATE_CACHE_KEY = "asiatech_crm_debt_date_cache_v1";
+  var MODAL_ID = "asiatech-crm-cust-timeline-modal";
+  var debounceTimer = null;
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function toNum(v) {
+    if (typeof v === "number") return isFinite(v) ? v : 0;
+    var s = String(v || "")
+      .replace(/so'm/gi, "")
+      .replace(/\s+/g, "")
+      .replace(/,/g, ".")
+      .replace(/[^\d.-]/g, "");
+    var n = parseFloat(s);
+    return isFinite(n) ? n : 0;
+  }
+
+  function fmtSum(n) {
+    var val = Math.round(toNum(n));
+    return String(val).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function pad2(x) {
+    return x < 10 ? "0" + x : String(x);
+  }
+
+  function nowDateTimeStr() {
+    var d = new Date();
+    return (
+      pad2(d.getDate()) + "." + pad2(d.getMonth() + 1) + "." + d.getFullYear() +
+      " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes())
+    );
+  }
+
+  function parseDateToTs(dtStr) {
+    var m = String(dtStr || "").match(/(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{2}):(\d{2}))?/);
+    if (!m) return 0;
+    return new Date(
+      parseInt(m[3], 10),
+      parseInt(m[2], 10) - 1,
+      parseInt(m[1], 10),
+      m[4] ? parseInt(m[4], 10) : 0,
+      m[5] ? parseInt(m[5], 10) : 0
+    ).getTime();
+  }
+
+  function loadDateCache() {
+    try {
+      var obj = JSON.parse(localStorage.getItem(DATE_CACHE_KEY) || "{}");
+      return obj && typeof obj === "object" ? obj : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveDateCache(map) {
+    try {
+      localStorage.setItem(DATE_CACHE_KEY, JSON.stringify(map || {}));
+    } catch (e) {}
+  }
+
+  function findOrdersStorageKey() {
+    var bestKey = null;
+    var bestLen = -1;
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (!k || k.indexOf("backup") !== -1) continue;
+      var low = k.toLowerCase();
+      if (low.indexOf("order") === -1 && low.indexOf("buyurtma") === -1) continue;
+      try {
+        var parsed = JSON.parse(localStorage.getItem(k) || "null");
+        if (Array.isArray(parsed) && parsed.length > bestLen) {
+          bestLen = parsed.length;
+          bestKey = k;
+        }
+      } catch (e) {}
+    }
+    return bestKey;
+  }
+
+  function loadOrders() {
+    var key = findOrdersStorageKey();
+    if (!key) return [];
+    try {
+      var arr = JSON.parse(localStorage.getItem(key) || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveOrders(list) {
+    var key = findOrdersStorageKey();
+    if (!key) return;
+    try {
+      localStorage.setItem(key, JSON.stringify(list || []));
+    } catch (e) {}
+  }
+
+  function loadPaymentsLog() {
+    try {
+      var arr = JSON.parse(localStorage.getItem(PAYMENTS_LOG_KEY) || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function savePaymentsLog(list) {
+    try {
+      localStorage.setItem(PAYMENTS_LOG_KEY, JSON.stringify(list || []));
+    } catch (e) {}
+  }
+
+  function buildCustomerTimeline(customerName, origReasonText) {
+    var custLow = String(customerName || "").trim().toLowerCase();
+    var orders = loadOrders();
+    var logs = loadPaymentsLog();
+    var cache = loadDateCache();
+    var cacheChanged = false;
+    var events = [];
+    var seenOrderNums = {};
+
+    for (var i = 0; i < orders.length; i++) {
+      var o = orders[i];
+      if (!o || typeof o !== "object") continue;
+      var oCust = String(o.customer || o.client || o.mijoz || "").trim().toLowerCase();
+      if (!oCust || (oCust !== custLow && oCust.indexOf(custLow) === -1 && custLow.indexOf(oCust) === -1)) {
+        continue;
+      }
+      var num = String(o.number || o.num || o.raqam || o.id || (i + 1)).replace(/[^\d]/g, "") || String(i + 1);
+      var dt = String(o.date || o.createdAt || o.sana || cache[num] || nowDateTimeStr()).trim();
+      if (!cache[num]) {
+        cache[num] = dt;
+        cacheChanged = true;
+      }
+      var tot = toNum(o.total || o.summa || 0);
+      var pd = toNum(o.paid || o.tolangan || 0);
+      var debt = Math.max(0, tot - pd);
+      seenOrderNums[num] = true;
+
+      events.push({
+        type: "order",
+        num: num,
+        date: dt,
+        ts: parseDateToTs(dt),
+        total: tot,
+        paid: pd,
+        debt: debt,
+        sourceIndex: i
+      });
+
+      if (pd > 0) {
+        events.push({
+          type: "payment",
+          num: String(num).padStart(5, "0"),
+          refOrder: num,
+          date: dt,
+          ts: parseDateToTs(dt) + 1000,
+          amount: pd
+        });
+      }
+    }
+
+    for (var l = 0; l < logs.length; l++) {
+      var lg = logs[l];
+      var lCust = String(lg.customer || "").trim().toLowerCase();
+      if (!lCust || (lCust !== custLow && lCust.indexOf(custLow) === -1 && custLow.indexOf(lCust) === -1)) {
+        continue;
+      }
+      var pDt = String(lg.paidAt || nowDateTimeStr()).trim();
+      events.push({
+        type: "payment",
+        num: String(lg.payNumber || ("00" + (680 + l))).padStart(5, "0"),
+        refOrder: String(lg.orderNumber || ""),
+        date: pDt,
+        ts: parseDateToTs(pDt) + 2000,
+        amount: toNum(lg.amount)
+      });
+    }
+
+    if (origReasonText) {
+      var cleanReason = String(origReasonText).replace(/^Qarz sababi:\s*/i, "").trim();
+      var parts = cleanReason.split("|");
+      for (var p = 0; p < parts.length; p++) {
+        var part = parts[p].trim();
+        if (!part) continue;
+        var mNum = part.match(/#(\d+)/);
+        var mDebt = part.match(/(?:qoldiq:|qarz)\s*\(?([0-9\s.,]+)/i);
+        var mDt = part.match(/(\d{2}\.\d{2}\.\d{4}(?:\s+\d{2}:\d{2})?)/);
+
+        if (mNum && mNum[1]) {
+          var nKey = mNum[1];
+          if (!seenOrderNums[nKey]) {
+            seenOrderNums[nKey] = true;
+            var dVal = mDebt ? toNum(mDebt[1]) : 0;
+            var dtStr = (mDt && mDt[1]) || cache[nKey] || nowDateTimeStr();
+            if (!cache[nKey]) {
+              cache[nKey] = dtStr;
+              cacheChanged = true;
+            }
+            events.push({
+              type: "order",
+              num: nKey,
+              date: dtStr,
+              ts: parseDateToTs(dtStr),
+              total: dVal,
+              paid: 0,
+              debt: dVal,
+              sourceIndex: -1
+            });
+          }
+        } else if (events.length === 0 && mDebt) {
+          var genKey = custLow + "_base";
+          var genDt = (mDt && mDt[1]) || cache[genKey] || nowDateTimeStr();
+          if (!cache[genKey]) {
+            cache[genKey] = genDt;
+            cacheChanged = true;
+          }
+          var genVal = toNum(mDebt[1]);
+          events.push({
+            type: "order",
+            num: "1",
+            date: genDt,
+            ts: parseDateToTs(genDt),
+            total: genVal,
+            paid: 0,
+            debt: genVal,
+            sourceIndex: -1
+          });
+        }
+      }
+    }
+
+    if (cacheChanged) saveDateCache(cache);
+
+    events.sort(function (a, b) {
+      if (a.ts !== b.ts) return a.ts - b.ts;
+      return parseInt(a.num || "0", 10) - parseInt(b.num || "0", 10);
+    });
+
+    return events;
+  }
+
+  function applySequentialPayment(customerName, amount, dateStr, origReasonText) {
+    var rem = Math.max(0, toNum(amount));
+    if (!rem) return;
+
+    var events = buildCustomerTimeline(customerName, origReasonText);
+    var orders = loadOrders();
+
+    for (var i = 0; i < events.length; i++) {
+      if (rem <= 0) break;
+      var ev = events[i];
+      if (ev.type !== "order" || ev.debt <= 0) continue;
+
+      var payHere = Math.min(ev.debt, rem);
+      rem -= payHere;
+
+      if (ev.sourceIndex >= 0 && orders[ev.sourceIndex]) {
+        var ord = orders[ev.sourceIndex];
+        var curPd = toNum(ord.paid || ord.tolangan || 0);
+        var curTot = toNum(ord.total || ord.summa || ev.total);
+        var nextPd = Math.min(curTot, curPd + payHere);
+        ord.paid = nextPd;
+        ord.tolangan = nextPd;
+      }
+    }
+
+    saveOrders(orders);
+
+    var logs = loadPaymentsLog();
+    var firstDebtOrder = events.filter(function (e) { return e.type === "order" && e.debt > 0; })[0];
+    logs.unshift({
+      id: "pay_" + Date.now(),
+      payNumber: String(680 + logs.length + 1).padStart(5, "0"),
+      customer: customerName,
+      orderNumber: firstDebtOrder ? firstDebtOrder.num : "",
+      paidAt: dateStr || nowDateTimeStr(),
+      amount: toNum(amount)
+    });
+    savePaymentsLog(logs);
+  }
+
+  function openCustomerTimelineModal(customerName, origReasonText) {
+    var old = document.getElementById(MODAL_ID);
+    if (old) old.remove();
+
+    var modal = document.createElement("div");
+    modal.id = MODAL_ID;
+    modal.style.cssText =
+      "position:fixed;inset:0;background:rgba(15,23,42,0.72);display:flex;align-items:center;" +
+      "justify-content:center;z-index:2147483647;padding:14px;font-family:\"Segoe UI\",Arial,sans-serif;";
+
+    function renderModal() {
+      var events = buildCustomerTimeline(customerName, origReasonText);
+      var totalDebt = 0;
+      var rowsHtml = "";
+
+      for (var i = 0; i < events.length; i++) {
+        var e = events[i];
+        var isPay = e.type === "payment";
+        if (!isPay) totalDebt += e.debt;
+
+        var badge = isPay
+          ? "<span style='display:inline-block;padding:2px 8px;border-radius:3px;background:#dc2626;color:#fff;font-size:10px;font-weight:800;'>TO&#39;LANDI</span>"
+          : (e.debt <= 0
+              ? "<span style='display:inline-block;padding:2px 8px;border-radius:3px;background:#16a34a;color:#fff;font-size:10px;font-weight:800;'>YOPILGAN</span>"
+              : "<span style='display:inline-block;padding:2px 8px;border-radius:3px;background:#ea580c;color:#fff;font-size:10px;font-weight:800;'>Yangi</span>");
+
+        rowsHtml +=
+          "<tr style='border-bottom:1px solid #e2e8f0;background:" + (isPay ? "#fef2f2" : "#ffffff") + ";'>" +
+          "<td style='padding:7px 9px;font-weight:600;'>" + (isPay ? "Kiruvchi to'lov" : "Xaridor buyurtmasi") + "</td>" +
+          "<td style='padding:7px 9px;color:#0284c7;font-weight:700;'>#" + esc(e.num) + "</td>" +
+          "<td style='padding:7px 9px;font-weight:700;color:#334155;'>" + esc(e.date) + "</td>" +
+          "<td style='padding:7px 9px;text-align:right;font-weight:700;'>" + esc(fmtSum(isPay ? e.amount : e.total)) + "</td>" +
+          "<td style='padding:7px 9px;text-align:right;font-weight:800;color:" + (isPay ? "#15803d" : "#b91c1c") + ";'>" + (isPay ? "—" : esc(fmtSum(e.debt))) + "</td>" +
+          "<td style='padding:7px 9px;text-align:center;'>" + badge + "</td>" +
+          "</tr>";
+      }
+
+      modal.innerHTML =
+        "<div style='width:100%;max-width:860px;background:#ffffff;color:#0f172a;border-radius:8px;overflow:hidden;border:1px solid #cbd5e1;box-shadow:0 22px 54px rgba(0,0,0,0.4);display:flex;flex-direction:column;max-height:90vh;'>" +
+        "<div style='padding:11px 16px;background:#f8fafc;border-bottom:1px solid #cbd5e1;display:flex;justify-content:space-between;align-items:center;'>" +
+        "<b style='font-size:15px;'>" + esc(customerName) + " — Sana va vaqt bo'yicha buyurtma va to'lovlar</b>" +
+        "<button type='button' id='at-crm-tl-close' style='padding:4px 11px;border:1px solid #cbd5e1;border-radius:4px;background:#fff;font-weight:700;cursor:pointer;'>Yopish</button>" +
+        "</div>" +
+        "<div style='padding:12px 16px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;'>" +
+        "<div style='display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;background:#f0fdf4;padding:10px;border:1px solid #86efac;border-radius:6px;'>" +
+        "<div style='flex:1;min-width:150px;'>" +
+        "<label style='display:block;font-size:11px;font-weight:700;color:#166534;margin-bottom:3px;'>To'lov summasi (so'm)</label>" +
+        "<input type='number' id='at-crm-tl-amt' value='" + Math.round(totalDebt) + "' min='0' step='1000' style='width:100%;box-sizing:border-box;padding:6px 9px;border:1px solid #4ade80;border-radius:4px;font-size:13px;font-weight:800;' />" +
+        "</div>" +
+        "<div style='width:170px;'>" +
+        "<label style='display:block;font-size:11px;font-weight:700;color:#166534;margin-bottom:3px;'>Sana va vaqt</label>" +
+        "<input type='text' id='at-crm-tl-dt' value='" + esc(nowDateTimeStr()) + "' style='width:100%;box-sizing:border-box;padding:6px 9px;border:1px solid #4ade80;border-radius:4px;font-size:12px;font-weight:700;' />" +
+        "</div>" +
+        "<button type='button' id='at-crm-tl-pay' style='padding:7px 14px;border:none;border-radius:4px;background:#16a34a;color:#fff;font-size:12px;font-weight:800;cursor:pointer;'>Ketma-ket to'lash</button>" +
+        "</div>" +
+        "<table style='width:100%;border-collapse:collapse;font-size:12px;border:1px solid #cbd5e1;'>" +
+        "<thead><tr style='background:#f1f5f9;border-bottom:1px solid #cbd5e1;'>" +
+        "<th style='padding:7px 9px;text-align:left;'>Hujjat turi</th>" +
+        "<th style='padding:7px 9px;text-align:left;'>Raqam</th>" +
+        "<th style='padding:7px 9px;text-align:left;'>Vaqt</th>" +
+        "<th style='padding:7px 9px;text-align:right;'>Summa</th>" +
+        "<th style='padding:7px 9px;text-align:right;'>Qoldiq</th>" +
+        "<th style='padding:7px 9px;text-align:center;'>Holat</th>" +
+        "</tr></thead><tbody>" + (rowsHtml || "<tr><td colspan='6' style='padding:12px;text-align:center;color:#64748b;'>Ma'lumot yo'q</td></tr>") + "</tbody></table>" +
+        "</div></div>";
+
+      document.getElementById("at-crm-tl-close").onclick = function () {
+        if (modal.parentNode) modal.parentNode.removeChild(modal);
+      };
+      document.getElementById("at-crm-tl-pay").onclick = function () {
+        var amt = toNum(document.getElementById("at-crm-tl-amt").value);
+        var dt = (document.getElementById("at-crm-tl-dt").value || "").trim() || nowDateTimeStr();
+        if (!amt) return;
+        applySequentialPayment(customerName, amt, dt, origReasonText);
+        renderModal();
+        hydrateCrmDebtRowsOnce(true);
+      };
+    }
+
+    renderModal();
+    modal.addEventListener("click", function (ev) {
+      if (ev.target === modal && modal.parentNode) modal.parentNode.removeChild(modal);
+    });
+    document.body.appendChild(modal);
+  }
+
+  function hydrateCrmDebtRowsOnce(forceRefresh) {
+    if (!document.body) return;
+    var pageText = document.body.textContent || "";
+    if (pageText.indexOf("Mijozlar qarzdorligi") === -1 && pageText.indexOf("Qarz sababi:") === -1) return;
+
+    var rows = document.querySelectorAll("table tbody tr");
+    for (var b = 0; b < rows.length; b++) {
+      var rowEl = rows[b];
+      if (!rowEl) continue;
+
+      var targetBox = null;
+      var candidates = rowEl.querySelectorAll("div, span, p, small");
+      for (var i = 0; i < candidates.length; i++) {
+        var cand = candidates[i];
+        if (cand.dataset.atOrigReason || (cand.children.length === 0 && (cand.textContent || "").indexOf("Qarz sababi:") !== -1)) {
+          targetBox = cand;
+          break;
+        }
+      }
+      if (!targetBox) continue;
+      if (!forceRefresh && targetBox.dataset.atLocked === "1") continue;
+
+      var firstTd = rowEl.querySelector("td") || rowEl;
+      var lines = (firstTd.innerText || "").split("\n").map(function (s) { return s.trim(); }).filter(Boolean);
+      var custName = "Mijoz";
+      for (var l = 0; l < lines.length; l++) {
+        if (lines[l].indexOf("Qarz sababi:") === -1 && lines[l].indexOf("Qarz va to'lovlar:") === -1) {
+          custName = lines[l];
+          break;
+        }
+      }
+
+      var origText = targetBox.dataset.atOrigReason || targetBox.textContent || "";
+      if (!targetBox.dataset.atOrigReason) targetBox.dataset.atOrigReason = origText;
+
+      var events = buildCustomerTimeline(custName, origText);
+      if (events.length > 0) {
+        var chips = [];
+        for (var k = 0; k < events.length; k++) {
+          var ev = events[k];
+          if (ev.type === "payment") {
+            chips.push(
+              "<span style='display:inline-flex;align-items:center;gap:4px;margin:1px 4px 1px 0;padding:1px 6px;border-radius:4px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:11px;'>" +
+              "<b>[" + esc(ev.date) + "]</b> To'lov #" + esc(ev.num) + ": <b>+" + esc(fmtSum(ev.amount)) + "</b>" +
+              "<span style='padding:1px 5px;border-radius:3px;background:#dc2626;color:#fff;font-size:9px;font-weight:800;'>TO&#39;LANDI</span>" +
+              "</span>"
+            );
+          } else {
+            var stBadge = ev.debt <= 0
+              ? "<span style='padding:1px 5px;border-radius:3px;background:#16a34a;color:#fff;font-size:9px;font-weight:800;'>0 so'm</span>"
+              : "<span style='padding:1px 5px;border-radius:3px;background:#ea580c;color:#fff;font-size:9px;font-weight:800;'>qoldiq: " + esc(fmtSum(ev.debt)) + "</span>";
+            chips.push(
+              "<span style='display:inline-flex;align-items:center;gap:4px;margin:1px 4px 1px 0;padding:1px 6px;border-radius:4px;background:#ffffff;border:1px solid #cbd5e1;color:#0f172a;font-size:11px;'>" +
+              "<b>[" + esc(ev.date) + "]</b> #" + esc(ev.num) + " " + stBadge +
+              "</span>"
+            );
+          }
+        }
+        targetBox.innerHTML =
+          "<span style='font-weight:700;color:#475569;margin-right:4px;'>Qarz va to'lovlar:</span>" +
+          chips.join("");
+      }
+
+      targetBox.dataset.atLocked = "1";
+
+      if (targetBox.dataset.atCrmBound !== "1") {
+        targetBox.dataset.atCrmBound = "1";
+        targetBox.style.cursor = "pointer";
+        targetBox.title = "Sana-vaqt bo'yicha to'lov kiritish uchun bosing";
+        (function (cName, oText) {
+          targetBox.addEventListener("click", function (ev) {
+            ev.stopPropagation();
+            openCustomerTimelineModal(cName, oText);
+          });
+        })(custName, origText);
+      }
+    }
+  }
+
+  function scheduleHydrate() {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(function () {
+      hydrateCrmDebtRowsOnce(false);
+    }, 350);
+  }
+
+  function initObserver() {
+    hydrateCrmDebtRowsOnce(false);
+    var obs = new MutationObserver(function (mutations) {
+      for (var i = 0; i < mutations.length; i++) {
+        if (mutations[i].addedNodes && mutations[i].addedNodes.length > 0) {
+          scheduleHydrate();
+          break;
+        }
+      }
+    });
+    obs.observe(document.body, { childList: true, subtree: true });
+  }
+
+  if (document.body) initObserver();
+  else document.addEventListener("DOMContentLoaded", initObserver);
+})();
 
   </script>
 </body>
