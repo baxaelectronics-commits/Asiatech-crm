@@ -24207,6 +24207,393 @@
     document.addEventListener("DOMContentLoaded", bindCartHeaderButton);
   }
 })();
+(function () {
+  if (window.__asiatechDebtContractPdfReady) return;
+  window.__asiatechDebtContractPdfReady = true;
+
+  var CONTRACTS_KEY = "asiatech_debt_contracts_v1";
+  var PANEL_ID = "asiatech-tasks-debt-contract-panel";
+  var currentFaceDataUrl = "";
+  var busy = false;
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function toNum(v) {
+    if (typeof v === "number") return isFinite(v) ? v : 0;
+    var s = String(v || "")
+      .replace(/so'm/gi, "")
+      .replace(/\s+/g, "")
+      .replace(/,/g, ".")
+      .replace(/[^\d.-]/g, "");
+    var n = parseFloat(s);
+    return isFinite(n) ? n : 0;
+  }
+
+  function fmtSum(n) {
+    return String(Math.round(toNum(n))).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function pad2(n) {
+    return n < 10 ? "0" + n : String(n);
+  }
+
+  function todayIso() {
+    var d = new Date();
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+  }
+
+  function nowText() {
+    var d = new Date();
+    return (
+      pad2(d.getDate()) + "." + pad2(d.getMonth() + 1) + "." + d.getFullYear() +
+      " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes())
+    );
+  }
+
+  function loadContracts() {
+    try {
+      var arr = JSON.parse(localStorage.getItem(CONTRACTS_KEY) || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveContracts(list) {
+    try {
+      localStorage.setItem(CONTRACTS_KEY, JSON.stringify(list || []));
+    } catch (e) {}
+  }
+
+  function collectOrdersSnapshot() {
+    var seen = {};
+    var out = [];
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (!k || k === CONTRACTS_KEY || k.indexOf("backup") !== -1) continue;
+      var low = k.toLowerCase();
+      if (low.indexOf("order") === -1 && low.indexOf("buyurtma") === -1) continue;
+      try {
+        var parsed = JSON.parse(localStorage.getItem(k) || "null");
+        var arr = Array.isArray(parsed)
+          ? parsed
+          : (parsed && Array.isArray(parsed.orders) ? parsed.orders : null);
+        if (!arr) continue;
+        for (var j = 0; j < arr.length; j++) {
+          var o = arr[j];
+          if (!o || typeof o !== "object") continue;
+          var cust = String(o.customer || o.client || o.mijoz || "").trim();
+          var num = String(o.number || o.num || o.id || (j + 1));
+          var tot = toNum(o.total || o.summa || 0);
+          var pd = toNum(o.paid || o.tolangan || 0);
+          var debt = Math.max(0, tot - pd);
+          var sig = num + "|" + cust + "|" + Math.round(debt);
+          if (seen[sig]) continue;
+          seen[sig] = true;
+          out.push({
+            number: num,
+            customer: cust || "Mijoz",
+            phone: String(o.phone || o.telefon || ""),
+            date: String(o.date || o.createdAt || o.sana || nowText()),
+            debt: debt || tot
+          });
+        }
+      } catch (e) {}
+    }
+    return out;
+  }
+
+  function openContractPdf(c) {
+    var w = window.open("", "_blank", "width=880,height=960");
+    if (!w) return;
+
+    var faceBlock = c.faceDataUrl
+      ? "<img src='" + c.faceDataUrl + "' style='width:128px;height:128px;object-fit:cover;border:2px solid #0f172a;border-radius:8px;' />"
+      : "<div style='width:128px;height:128px;border:1px dashed #64748b;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:11px;color:#64748b;text-align:center;padding:6px;'>Face ID rasm biriktirilmagan</div>";
+
+    var clauses = String(c.clauses || "").trim() ||
+      "1. Shartnoma predmeti: Qarz beruvchi (Asiaelectronics / Himoydinov Bahodir) tomonidan Qarz oluvchiga ko'rsatilgan summa/tovar bo'yicha qarz rasmiylashtirildi.\n" +
+      "2. Qaytarish muddati: Qarz oluvchi kelishilgan sanagacha qarzni to'liq to'lash majburiyatini oladi.\n" +
+      "3. Javobgarlik: Muddat o'tib ketgan taqdirda qoldiq summa bo'yicha penyalar va qonunchilikda belgilangan choralar qo'llaniladi.\n" +
+      "4. Identifikatsiya: Pasport ma'lumotlari va Face ID tasviri shartnoma ilovasi sifatida kuchga ega.\n" +
+      "5. Nizolarni hal etish: Nizolar kelishuv yo'li bilan, kelishilmasa O'zbekiston Respublikasi qonunchiligiga muvofiq sud tartibida ko'rib chiqiladi.";
+
+    var clausesHtml = clauses.split("\n").map(function (line) {
+      return "<p style='margin:0 0 6px 0;font-size:12.5px;line-height:1.5;'>" + esc(line) + "</p>";
+    }).join("");
+
+    w.document.open();
+    w.document.write(
+      "<!DOCTYPE html><html><head><title>" + esc(c.docNo) + " — Qarz oldi-berdi shartnomasi</title>" +
+      "<style>body{font-family:\"Segoe UI\",Arial,sans-serif;padding:22px;color:#0f172a;}@media print{.no-print{display:none;}}</style></head><body>" +
+      "<div class='no-print' style='display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;'>" +
+      "<b>Qarz oldi-berdi shartnomasi (PDF)</b>" +
+      "<button onclick='window.print()' style='padding:8px 16px;background:#0284c7;color:#fff;border:none;border-radius:6px;font-weight:700;cursor:pointer;'>PDF saqlash / Chop etish</button>" +
+      "</div>" +
+      "<div style='border:2px solid #0f172a;border-radius:10px;padding:20px;'>" +
+      "<div style='text-align:center;border-bottom:2px solid #0f172a;padding-bottom:10px;margin-bottom:14px;'>" +
+      "<h2 style='margin:0;font-size:19px;'>QARZ OLDI-BERDI SHARTNOMASI № " + esc(c.docNo) + "</h2>" +
+      "<div style='font-size:12px;color:#334155;margin-top:4px;'>Tuzilgan sana: <b>" + esc(c.createdAt) + "</b> | Joy: <b>Uzun tumani, Surxondaryo</b></div>" +
+      "</div>" +
+      "<div style='display:flex;justify-content:space-between;gap:16px;margin-bottom:14px;'>" +
+      "<div style='flex:1;font-size:13px;line-height:1.65;'>" +
+      "<div><b>Qarz beruvchi:</b> Asiaelectronics Technology Company (Himoydinov Bahodir, tel: +998777772268)</div>" +
+      "<div><b>Qarz oluvchi (Mijoz):</b> " + esc(c.customer) + " (tel: " + esc(c.phone || "-") + ")</div>" +
+      "<div><b>Pasport seriya / raqami:</b> <code>" + esc(c.passport || "-") + "</code></div>" +
+      "<div><b>Qarz summasi:</b> <b style='color:#dc2626;font-size:15px;'>" + esc(fmtSum(c.amount)) + "</b></div>" +
+      "<div><b>Kelishilgan qaytarish sanasi:</b> <b>" + esc(c.dueDate || "-") + "</b></div>" +
+      "<div><b>Asos buyurtma:</b> №" + esc(c.orderRef || "-") + "</div>" +
+      "</div>" +
+      "<div style='text-align:center;'>" + faceBlock + "<div style='font-size:10px;color:#475569;margin-top:4px;'>Face ID tasviri</div></div>" +
+      "</div>" +
+      "<div style='background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:12px;margin-bottom:16px;'>" +
+      "<div style='font-size:13px;font-weight:800;margin-bottom:6px;'>Shartnoma moddalari:</div>" +
+      clausesHtml +
+      "</div>" +
+      "<div style='display:flex;justify-content:space-between;gap:24px;margin-top:26px;font-size:12.5px;'>" +
+      "<div style='flex:1;border-top:1px solid #0f172a;padding-top:6px;'>Qarz beruvchi: ______________________</div>" +
+      "<div style='flex:1;border-top:1px solid #0f172a;padding-top:6px;text-align:right;'>Qarz oluvchi: ______________________</div>" +
+      "</div></div></body></html>"
+    );
+    w.document.close();
+    w.focus();
+  }
+
+  function openCameraCapture(onCaptured) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      alert("Kamera topilmadi. Rasm faylini yuklash tugmasidan foydalaning.");
+      return;
+    }
+    var overlay = document.createElement("div");
+    overlay.style.cssText =
+      "position:fixed;inset:0;background:rgba(15,23,42,0.85);display:flex;align-items:center;justify-content:center;z-index:2147483647;padding:14px;";
+    overlay.innerHTML =
+      "<div style='background:#fff;border-radius:10px;padding:14px;max-width:440px;width:100%;text-align:center;'>" +
+      "<div style='font-weight:800;margin-bottom:8px;'>Face ID — Kameradan olish</div>" +
+      "<video id='at-fid-vid' autoplay playsinline style='width:100%;border-radius:8px;background:#000;'></video>" +
+      "<div style='display:flex;gap:8px;justify-content:center;margin-top:10px;'>" +
+      "<button type='button' id='at-fid-snap' style='padding:7px 14px;background:#16a34a;color:#fff;border:none;border-radius:6px;font-weight:700;cursor:pointer;'>Rasmga olish</button>" +
+      "<button type='button' id='at-fid-cancel' style='padding:7px 14px;background:#e2e8f0;color:#0f172a;border:none;border-radius:6px;font-weight:700;cursor:pointer;'>Bekor</button>" +
+      "</div></div>";
+    document.body.appendChild(overlay);
+
+    var video = document.getElementById("at-fid-vid");
+    var streamRef = null;
+
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false })
+      .then(function (stream) {
+        streamRef = stream;
+        video.srcObject = stream;
+      })
+      .catch(function () {
+        alert("Kameraga ruxsat berilmadi.");
+        cleanup();
+      });
+
+    function cleanup() {
+      if (streamRef) {
+        streamRef.getTracks().forEach(function (tr) { tr.stop(); });
+      }
+      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+    }
+
+    document.getElementById("at-fid-snap").onclick = function () {
+      var canvas = document.createElement("canvas");
+      canvas.width = 320;
+      canvas.height = 320;
+      var ctx = canvas.getContext("2d");
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      var url = canvas.toDataURL("image/jpeg", 0.78);
+      cleanup();
+      onCaptured(url);
+    };
+    document.getElementById("at-fid-cancel").onclick = cleanup;
+  }
+
+  function isTasksTab() {
+    if (!document.body) return false;
+    var els = document.querySelectorAll("a, button, div, span, li");
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (!el || el.children.length > 0) continue;
+      if ((el.textContent || "").trim() === "Vazifalar") {
+        var r = el.getBoundingClientRect();
+        var bg = window.getComputedStyle(el).backgroundColor || "";
+        if (r.top >= 0 && r.top <= 110 && (el.classList.contains("active") || bg.indexOf("2, 132, 199") !== -1 || bg.indexOf("30, 58, 138") !== -1 || bg.indexOf("15, 23, 42") !== -1)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function renderPanel(force) {
+    if (busy || !document.body) return;
+    var panel = document.getElementById(PANEL_ID);
+    if (!isTasksTab()) {
+      if (panel) panel.style.display = "none";
+      return;
+    }
+
+    busy = true;
+    try {
+      var anchor = null;
+      var els = document.querySelectorAll("h1, h2, h3, div, table");
+      for (var i = 0; i < els.length; i++) {
+        var r = els[i].getBoundingClientRect();
+        if (r.top > 95 && r.top < 360 && els[i].offsetHeight > 20 && els[i].offsetHeight < 160) {
+          anchor = els[i];
+          break;
+        }
+      }
+      if (!anchor || !anchor.parentNode) return;
+
+      if (!panel) {
+        panel = document.createElement("div");
+        panel.id = PANEL_ID;
+        panel.style.cssText =
+          "margin:12px 0;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:14px;font-family:\"Segoe UI\",Arial,sans-serif;color:#0f172a;";
+        anchor.parentNode.insertBefore(panel, anchor.nextSibling);
+      }
+      panel.style.display = "block";
+      if (!force && panel.dataset.atRendered === "1") return;
+
+      var orders = collectOrdersSnapshot();
+      var contracts = loadContracts();
+
+      var optsHtml = "<option value=''>-- Buyurtmadan avtomatik olish --</option>";
+      for (var o = 0; o < orders.length; o++) {
+        var od = orders[o];
+        optsHtml += "<option value='" + o + "'>№" + esc(od.number) + " — " + esc(od.customer) + " (" + esc(fmtSum(od.debt)) + ")</option>";
+      }
+
+      var listHtml = "";
+      for (var c = 0; c < contracts.length; c++) {
+        var ct = contracts[c];
+        listHtml +=
+          "<tr style='border-bottom:1px solid #e2e8f0;'>" +
+          "<td style='padding:6px 8px;font-weight:700;'>" + esc(ct.docNo) + "</td>" +
+          "<td style='padding:6px 8px;'>" + esc(ct.customer) + "</td>" +
+          "<td style='padding:6px 8px;font-family:monospace;'>" + esc(ct.passport || "-") + "</td>" +
+          "<td style='padding:6px 8px;text-align:right;font-weight:800;color:#dc2626;'>" + esc(fmtSum(ct.amount)) + "</td>" +
+          "<td style='padding:6px 8px;'>" + esc(ct.dueDate || "-") + "</td>" +
+          "<td style='padding:6px 8px;text-align:center;'><button type='button' data-pdf-idx='" + c + "' style='padding:3px 9px;border:1px solid #0284c7;border-radius:4px;background:#f0f9ff;color:#0369a1;font-size:11px;font-weight:700;cursor:pointer;'>PDF Shartnoma</button></td>" +
+          "</tr>";
+      }
+
+      panel.innerHTML =
+        "<div style='font-size:15px;font-weight:800;margin-bottom:8px;'>Vazifalar — Qarz oldi-berdi shartnomasi (Pasport + Face ID + PDF)</div>" +
+        "<div style='display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px;'>" +
+        "<select id='at-dc-pick' style='grid-column:1/-1;padding:6px 8px;border:1px solid #94a3b8;border-radius:6px;font-size:12px;'>" + optsHtml + "</select>" +
+        "<input type='text' id='at-dc-cust' placeholder='Mijoz F.I.Sh' style='padding:6px 8px;border:1px solid #94a3b8;border-radius:6px;font-size:12px;' />" +
+        "<input type='text' id='at-dc-phone' placeholder='Telefon (+998...)' style='padding:6px 8px;border:1px solid #94a3b8;border-radius:6px;font-size:12px;' />" +
+        "<input type='text' id='at-dc-pass' placeholder='Pasport seriya/raqam (AA1234567)' style='padding:6px 8px;border:1px solid #94a3b8;border-radius:6px;font-size:12px;font-family:monospace;' />" +
+        "<input type='number' id='at-dc-amt' placeholder='Qarz summasi (so&#39;m)' min='0' step='1000' style='padding:6px 8px;border:1px solid #94a3b8;border-radius:6px;font-size:12px;font-weight:700;' />" +
+        "<input type='date' id='at-dc-due' value='" + todayIso() + "' style='padding:6px 8px;border:1px solid #94a3b8;border-radius:6px;font-size:12px;' />" +
+        "<div style='display:flex;gap:6px;'>" +
+        "<button type='button' id='at-dc-cam' style='flex:1;padding:6px 8px;border:1px solid #0284c7;border-radius:6px;background:#f0f9ff;color:#0369a1;font-size:11px;font-weight:700;cursor:pointer;'>Face ID Kamera</button>" +
+        "<input type='file' id='at-dc-file' accept='image/*' style='display:none;' />" +
+        "<button type='button' id='at-dc-up' style='padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc;font-size:11px;font-weight:700;cursor:pointer;'>Rasm</button>" +
+        "</div></div>" +
+        "<textarea id='at-dc-clauses' rows='3' placeholder='Shartnoma moddalari (bo‘sh qoldirilsa standart 5 modda qo‘yiladi)...' style='width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #94a3b8;border-radius:6px;font-size:12px;margin-bottom:8px;'></textarea>" +
+        "<div style='display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;'>" +
+        "<span id='at-dc-fid-status' style='font-size:11px;color:" + (currentFaceDataUrl ? "#15803d" : "#64748b") + ";font-weight:700;'>" + (currentFaceDataUrl ? "Face ID rasm tayyor" : "Face ID rasm tanlanmagan") + "</span>" +
+        "<button type='button' id='at-dc-create' style='padding:7px 14px;border:none;border-radius:6px;background:#0284c7;color:#fff;font-size:12px;font-weight:800;cursor:pointer;'>Saqlash va PDF Shartnoma ochish</button>" +
+        "</div>" +
+        "<div style='overflow-x:auto;border:1px solid #e2e8f0;border-radius:6px;'>" +
+        "<table style='width:100%;border-collapse:collapse;font-size:12px;'><thead><tr style='background:#f1f5f9;'>" +
+        "<th style='padding:6px 8px;text-align:left;'>№</th><th style='padding:6px 8px;text-align:left;'>Mijoz</th><th style='padding:6px 8px;text-align:left;'>Pasport</th>" +
+        "<th style='padding:6px 8px;text-align:right;'>Summa</th><th style='padding:6px 8px;text-align:left;'>Kelishilgan sana</th><th style='padding:6px 8px;text-align:center;'>PDF</th>" +
+        "</tr></thead><tbody id='at-dc-tbody'>" + (listHtml || "<tr><td colspan='6' style='padding:10px;text-align:center;color:#64748b;'>Hali shartnoma yo'q</td></tr>") + "</tbody></table>";
+
+      panel.dataset.atRendered = "1";
+
+      document.getElementById("at-dc-pick").onchange = function () {
+        var idx = parseInt(this.value, 10);
+        if (isNaN(idx) || !orders[idx]) return;
+        document.getElementById("at-dc-cust").value = orders[idx].customer;
+        document.getElementById("at-dc-phone").value = orders[idx].phone;
+        document.getElementById("at-dc-amt").value = Math.round(orders[idx].debt);
+        panel.dataset.orderRef = orders[idx].number;
+      };
+
+      document.getElementById("at-dc-cam").onclick = function () {
+        openCameraCapture(function (url) {
+          currentFaceDataUrl = url;
+          renderPanel(true);
+        });
+      };
+
+      document.getElementById("at-dc-up").onclick = function () {
+        document.getElementById("at-dc-file").click();
+      };
+
+      document.getElementById("at-dc-file").onchange = function () {
+        var f = this.files && this.files[0];
+        if (!f) return;
+        var reader = new FileReader();
+        reader.onload = function () {
+          currentFaceDataUrl = String(reader.result || "");
+          renderPanel(true);
+        };
+        reader.readAsDataURL(f);
+      };
+
+      document.getElementById("at-dc-create").onclick = function () {
+        var cust = (document.getElementById("at-dc-cust").value || "").trim();
+        var amt = toNum(document.getElementById("at-dc-amt").value);
+        if (!cust || !amt) {
+          alert("Mijoz ismi va qarz summasini kiriting.");
+          return;
+        }
+        var list = loadContracts();
+        var rec = {
+          docNo: "QSB-" + String(Date.now()).slice(-6),
+          createdAt: nowText(),
+          orderRef: panel.dataset.orderRef || "",
+          customer: cust,
+          phone: (document.getElementById("at-dc-phone").value || "").trim(),
+          passport: (document.getElementById("at-dc-pass").value || "").trim().toUpperCase(),
+          amount: amt,
+          dueDate: document.getElementById("at-dc-due").value || todayIso(),
+          clauses: (document.getElementById("at-dc-clauses").value || "").trim(),
+          faceDataUrl: currentFaceDataUrl
+        };
+        list.unshift(rec);
+        saveContracts(list);
+        currentFaceDataUrl = "";
+        renderPanel(true);
+        openContractPdf(rec);
+      };
+
+      document.getElementById("at-dc-tbody").onclick = function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest("button[data-pdf-idx]") : null;
+        if (!btn) return;
+        var idx = parseInt(btn.getAttribute("data-pdf-idx"), 10);
+        var list = loadContracts();
+        if (list[idx]) openContractPdf(list[idx]);
+      };
+    } finally {
+      busy = false;
+    }
+  }
+
+  document.addEventListener("click", function (ev) {
+    var t = ev.target;
+    if (t && (t.textContent || "").trim() === "Vazifalar") {
+      setTimeout(function () { renderPanel(true); }, 90);
+    }
+  }, true);
+
+  if (document.body) renderPanel(false);
+  else document.addEventListener("DOMContentLoaded", function () { renderPanel(false); });
+})();
 
   </script>
 </body>
