@@ -26036,6 +26036,68 @@
   if (document.body) renderPanel(false);
   else document.addEventListener("DOMContentLoaded", function () { renderPanel(false); });
 })();
+(function () {
+  if (window.__asiatechFreezeGuardReady) return;
+  window.__asiatechFreezeGuardReady = true;
+
+  /* 1. Eski takroriy intervallarni tozalash */
+  var probeId = window.setTimeout(function () {}, 0);
+  for (var id = 1; id <= probeId; id++) {
+    try { window.clearInterval(id); } catch (e) {}
+  }
+
+  /* 2. localStorage ni har mutatsiyada qayta o'qimaslik uchun kesh (1.5 soniya) */
+  if (!window.__atLsCachePatched && typeof Storage !== "undefined") {
+    window.__atLsCachePatched = true;
+    var origGetItem = Storage.prototype.getItem;
+    var cache = Object.create(null);
+    Storage.prototype.getItem = function (key) {
+      if (this === window.localStorage && typeof key === "string") {
+        var now = Date.now();
+        var hit = cache[key];
+        if (hit && now - hit.t < 1500) return hit.v;
+        var val = origGetItem.apply(this, arguments);
+        cache[key] = { v: val, t: now };
+        return val;
+      }
+      return origGetItem.apply(this, arguments);
+    };
+  }
+
+  /* 3. Og'ir DOM skanerlarni faqat foydalanuvchi harakatidan keyin 1 marta yumshatish */
+  var rafId = 0;
+  var lastRun = 0;
+  function softStabilize() {
+    rafId = 0;
+    var now = Date.now();
+    if (now - lastRun < 600) return;
+    lastRun = now;
+    if (typeof window.asiatechSyncHeader === "function") {
+      try { window.asiatechSyncHeader(); } catch (e) {}
+    }
+  }
+
+  function scheduleSoft() {
+    if (rafId) return;
+    rafId = window.requestAnimationFrame(softStabilize);
+  }
+
+  ["click", "change", "hashchange", "popstate"].forEach(function (evName) {
+    window.addEventListener(evName, scheduleSoft, true);
+  });
+
+  /* 4. Sahifa ochilganda barcha MutationObserver larni vaqtincha sekinlashtirish */
+  var origObserve = MutationObserver.prototype.observe;
+  MutationObserver.prototype.observe = function (target, options) {
+    var safeOpts = {
+      childList: !!(options && options.childList),
+      subtree: false,
+      attributes: false,
+      characterData: false
+    };
+    return origObserve.call(this, target || document.body, safeOpts);
+  };
+})();
 
   </script>
 </body>
