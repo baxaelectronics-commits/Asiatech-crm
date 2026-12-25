@@ -25352,6 +25352,357 @@
     }
   }, true);
 })();
+(function () {
+  window.__asiatechContractsExactStableReady = true;
+  window.__asiatechContractsOnlyViewReady = true;
+
+  var STORAGE_KEY = "asiatech_debt_contracts_v1";
+  var MODE_KEY = "asiatech_contracts_mode_v1";
+  var VIEW_ID = "asiatech-contracts-only-view";
+  var STYLE_ID = "asiatech-contracts-only-style";
+  var faceTemp = "";
+  var draftingClauses = [
+    "1. Shartnoma predmeti: Qarz beruvchi (Asiaelectronics / Himoydinov Bahodir) tomonidan Qarz oluvchiga ko'rsatilgan summa/tovar bo'yicha qarz rasmiylashtirildi.",
+    "2. Qaytarish muddati: Qarz oluvchi kelishilgan sanagacha qarzni to'liq to'lash majburiyatini oladi.",
+    "3. Javobgarlik: Muddat o'tib ketgan taqdirda qoldiq summa bo'yicha qonunchilikda belgilangan choralar qo'llaniladi.",
+    "4. Identifikatsiya: Pasport seriya/raqami va Face ID tasviri shartnoma ilovasi hisoblanadi."
+  ];
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function toNum(v) {
+    if (typeof v === "number") return isFinite(v) ? v : 0;
+    var s = String(v || "").replace(/so'm/gi, "").replace(/\s+/g, "").replace(/,/g, ".").replace(/[^\d.-]/g, "");
+    var n = parseFloat(s);
+    return isFinite(n) ? n : 0;
+  }
+
+  function fmtSum(n) {
+    return String(Math.round(toNum(n))).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function pad2(n) {
+    return n < 10 ? "0" + n : String(n);
+  }
+
+  function nowText() {
+    var d = new Date();
+    return pad2(d.getDate()) + "." + pad2(d.getMonth() + 1) + "." + d.getFullYear() + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+  }
+
+  function todayIso() {
+    var d = new Date();
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+  }
+
+  function isModeOn() {
+    try { return sessionStorage.getItem(MODE_KEY) === "1"; } catch (e) { return false; }
+  }
+
+  function setModeFlag(on) {
+    try {
+      if (on) sessionStorage.setItem(MODE_KEY, "1");
+      else sessionStorage.removeItem(MODE_KEY);
+    } catch (e) {}
+  }
+
+  function loadList() {
+    try {
+      var arr = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) { return []; }
+  }
+
+  function saveList(arr) {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(arr || [])); } catch (e) {}
+  }
+
+  function ensureStyle() {
+    if (document.getElementById(STYLE_ID)) return;
+    var st = document.createElement("style");
+    st.id = STYLE_ID;
+    st.textContent =
+      "#" + VIEW_ID + "{position:fixed;top:64px;left:0;right:0;bottom:0;z-index:2147483600;" +
+      "overflow-y:auto;background:#f1f5f9;padding:16px;font-family:\"Segoe UI\",Arial,sans-serif;color:#0f172a;}" +
+      "#" + VIEW_ID + " .at-c-card{max-width:1160px;margin:0 auto;background:#fff;border:1px solid #cbd5e1;" +
+      "border-radius:12px;padding:18px;box-shadow:0 10px 30px rgba(15,23,42,0.12);}" +
+      "#" + VIEW_ID + " .at-c-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;}" +
+      "#" + VIEW_ID + " .at-c-inp{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #94a3b8;border-radius:7px;font-size:13px;background:#fff;}" +
+      "@media(max-width:820px){#" + VIEW_ID + " .at-c-grid{grid-template-columns:1fr;}}";
+    document.head.appendChild(st);
+  }
+
+  function openPdf(rec) {
+    var w = window.open("", "_blank", "width=900,height=960");
+    if (!w) return;
+    var faceHtml = rec.faceDataUrl
+      ? "<img src='" + rec.faceDataUrl + "' style='width:132px;height:132px;object-fit:cover;border:2px solid #0f172a;border-radius:8px;' />"
+      : "<div style='width:132px;height:132px;border:1px dashed #64748b;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:11px;color:#64748b;text-align:center;'>Face ID yo'q</div>";
+    var clauseLines = (rec.clauses || []).map(function (cl) {
+      return "<p style='margin:0 0 6px 0;font-size:12.5px;line-height:1.5;'>" + esc(cl) + "</p>";
+    }).join("");
+    w.document.open();
+    w.document.write(
+      "<!DOCTYPE html><html><head><title>" + esc(rec.docNo) + " — Shartnoma PDF</title>" +
+      "<style>body{font-family:\"Segoe UI\",Arial,sans-serif;padding:22px;color:#0f172a;}@media print{.no-print{display:none;}}</style></head><body>" +
+      "<div class='no-print' style='display:flex;justify-content:space-between;margin-bottom:12px;'>" +
+      "<b>Mijoz qarz oldi-berdi shartnomasi (PDF)</b>" +
+      "<button onclick='window.print()' style='padding:8px 16px;background:#0284c7;color:#fff;border:none;border-radius:6px;font-weight:700;cursor:pointer;'>PDF saqlash / Chop etish</button>" +
+      "</div>" +
+      "<div style='border:2px solid #0f172a;border-radius:10px;padding:20px;'>" +
+      "<div style='text-align:center;border-bottom:2px solid #0f172a;padding-bottom:10px;margin-bottom:14px;'>" +
+      "<h2 style='margin:0;'>QARZ OLDI-BERDI SHARTNOMASI № " + esc(rec.docNo) + "</h2>" +
+      "<div style='font-size:12px;color:#334155;'>Sana: <b>" + esc(rec.createdAt) + "</b> | Asos: <b>" + esc(rec.basis || "-") + "</b></div>" +
+      "</div>" +
+      "<div style='display:flex;justify-content:space-between;gap:16px;margin-bottom:14px;'>" +
+      "<div style='flex:1;font-size:13px;line-height:1.65;'>" +
+      "<div><b>Qarz beruvchi:</b> Asiaelectronics Technology Company (Himoydinov Bahodir, +998777772268)</div>" +
+      "<div><b>Mijoz (F.I.Sh):</b> " + esc(rec.fullName) + "</div>" +
+      "<div><b>Telefon:</b> " + esc(rec.phone || "-") + "</div>" +
+      "<div><b>Pasport seriya/raqami:</b> <code>" + esc(rec.passport || "-") + "</code></div>" +
+      "<div><b>Qarzdorlik summasi:</b> <b style='color:#dc2626;'>" + esc(fmtSum(rec.debt)) + "</b></div>" +
+      "<div><b>Kelishilgan sana:</b> <b>" + esc(rec.dueDate || "-") + "</b></div>" +
+      "</div><div>" + faceHtml + "<div style='font-size:10px;text-align:center;color:#475569;margin-top:4px;'>Face ID</div></div></div>" +
+      "<div style='background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:12px;'>" +
+      "<div style='font-weight:800;margin-bottom:6px;'>Shartnoma moddalari:</div>" + (clauseLines || "<p>-</p>") + "</div>" +
+      "<div style='display:flex;justify-content:space-between;margin-top:28px;font-size:12.5px;'>" +
+      "<div style='border-top:1px solid #0f172a;padding-top:6px;width:45%;'>Qarz beruvchi: _____________</div>" +
+      "<div style='border-top:1px solid #0f172a;padding-top:6px;width:45%;text-align:right;'>Mijoz: _____________</div>" +
+      "</div></div></body></html>"
+    );
+    w.document.close();
+    w.focus();
+  }
+
+  function captureFace(cb) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      alert("Kamera topilmadi, Rasm yuklash tugmasidan foydalaning.");
+      return;
+    }
+    var box = document.createElement("div");
+    box.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,0.88);display:flex;align-items:center;justify-content:center;z-index:2147483647;padding:14px;";
+    box.innerHTML =
+      "<div style='background:#fff;padding:14px;border-radius:10px;max-width:420px;width:100%;text-align:center;'>" +
+      "<div style='font-weight:800;margin-bottom:8px;'>Face ID Kamera</div>" +
+      "<video id='at-cv-vid' autoplay playsinline style='width:100%;border-radius:8px;background:#000;'></video>" +
+      "<div style='display:flex;gap:8px;justify-content:center;margin-top:10px;'>" +
+      "<button type='button' id='at-cv-snap' style='padding:7px 14px;background:#16a34a;color:#fff;border:none;border-radius:6px;font-weight:700;cursor:pointer;'>Rasmga olish</button>" +
+      "<button type='button' id='at-cv-x' style='padding:7px 14px;background:#e2e8f0;border:none;border-radius:6px;font-weight:700;cursor:pointer;'>Yopish</button>" +
+      "</div></div>";
+    document.body.appendChild(box);
+    var vid = document.getElementById("at-cv-vid");
+    var stream = null;
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false })
+      .then(function (s) { stream = s; vid.srcObject = s; })
+      .catch(function () { alert("Kameraga ruxsat berilmadi."); done(); });
+    function done() {
+      if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+      if (box.parentNode) box.parentNode.removeChild(box);
+    }
+    document.getElementById("at-cv-snap").onclick = function () {
+      var c = document.createElement("canvas");
+      c.width = 300; c.height = 300;
+      c.getContext("2d").drawImage(vid, 0, 0, 300, 300);
+      var url = c.toDataURL("image/jpeg", 0.78);
+      done();
+      cb(url);
+    };
+    document.getElementById("at-cv-x").onclick = done;
+  }
+
+  function renderClausesOnly() {
+    var box = document.getElementById("at-cv-cl-list");
+    if (!box) return;
+    box.innerHTML = draftingClauses.map(function (cl, idx) {
+      return "<div style='display:flex;justify-content:space-between;gap:8px;padding:6px 8px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;font-size:12px;'>" +
+        "<span>" + esc(cl) + "</span>" +
+        "<button type='button' data-rm-cl='" + idx + "' style='border:none;background:none;color:#dc2626;font-weight:800;cursor:pointer;'>&times;</button></div>";
+    }).join("");
+  }
+
+  function renderContractsTableOnly(queryText) {
+    var tbody = document.getElementById("at-cv-tbody");
+    var counter = document.getElementById("at-cv-count");
+    if (!tbody) return;
+    var q = String(queryText || "").trim().toLowerCase();
+    var all = loadList();
+    var filtered = all.filter(function (r) {
+      if (!q) return true;
+      return [r.fullName, r.phone, r.passport, r.docNo, r.basis].join(" ").toLowerCase().indexOf(q) !== -1;
+    });
+    if (counter) counter.textContent = "Saqlangan shartnomalar (" + filtered.length + " / " + all.length + ")";
+    tbody.innerHTML = filtered.map(function (r) {
+      return "<tr style='border-bottom:1px solid #e2e8f0;'>" +
+        "<td style='padding:7px 8px;font-weight:700;'>" + esc(r.docNo) + "</td>" +
+        "<td style='padding:7px 8px;font-weight:700;'>" + esc(r.fullName) + "</td>" +
+        "<td style='padding:7px 8px;'>" + esc(r.phone || "-") + "</td>" +
+        "<td style='padding:7px 8px;font-family:monospace;'>" + esc(r.passport || "-") + "</td>" +
+        "<td style='padding:7px 8px;text-align:right;font-weight:800;color:#dc2626;'>" + esc(fmtSum(r.debt)) + "</td>" +
+        "<td style='padding:7px 8px;'>" + esc(r.dueDate || "-") + "</td>" +
+        "<td style='padding:7px 8px;text-align:center;'><button type='button' data-open-pdf='" + esc(r.docNo) + "' style='padding:4px 10px;border:1px solid #0284c7;border-radius:5px;background:#f0f9ff;color:#0369a1;font-weight:700;cursor:pointer;'>PDF</button></td>" +
+        "</tr>";
+    }).join("") || "<tr><td colspan='7' style='padding:12px;text-align:center;color:#64748b;'>Mos shartnoma topilmadi</td></tr>";
+  }
+
+  function mountView() {
+    ensureStyle();
+    var view = document.getElementById(VIEW_ID);
+    if (view) { view.style.display = "block"; return; }
+
+    view = document.createElement("div");
+    view.id = VIEW_ID;
+    view.innerHTML =
+      "<div class='at-c-card'>" +
+      "<div style='display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;border-bottom:2px solid #0f172a;padding-bottom:10px;margin-bottom:12px;'>" +
+      "<div><h2 style='margin:0;font-size:18px;'>Mijozlar shartnoma</h2><div style='font-size:12px;color:#475569;'>Faqat shartnoma rasmiylashtirish, Face ID, moddalar va PDF qidiruv</div></div>" +
+      "<button type='button' id='at-cv-back' style='padding:7px 13px;border:1px solid #cbd5e1;border-radius:7px;background:#f8fafc;font-weight:700;cursor:pointer;'>Buyurtmalarga qaytish</button>" +
+      "</div>" +
+      "<div class='at-c-grid' style='margin-bottom:10px;'>" +
+      "<input class='at-c-inp' id='at-cv-name' placeholder='Ism familiyasi (F.I.Sh)' />" +
+      "<input class='at-c-inp' id='at-cv-phone' placeholder='Telefon nomeri (+998...)' />" +
+      "<input class='at-c-inp' id='at-cv-pass' placeholder='Pasport seriyasi (AA1234567)' style='font-family:monospace;text-transform:uppercase;' />" +
+      "<input class='at-c-inp' id='at-cv-debt' type='number' min='0' step='1000' placeholder='Qarzdorlik summasi (so&#39;m)' />" +
+      "<input class='at-c-inp' id='at-cv-due' type='date' value='" + todayIso() + "' />" +
+      "<input class='at-c-inp' id='at-cv-basis' placeholder='Shartnoma asosi (masalan: Buyurtma №570)' />" +
+      "</div>" +
+      "<div style='display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;'>" +
+      "<button type='button' id='at-cv-cam' style='padding:7px 12px;border:1px solid #0284c7;border-radius:7px;background:#f0f9ff;color:#0369a1;font-weight:700;cursor:pointer;'>Face ID (Kamera)</button>" +
+      "<input type='file' id='at-cv-file' accept='image/*' style='display:none;' />" +
+      "<button type='button' id='at-cv-up' style='padding:7px 12px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;font-weight:700;cursor:pointer;'>Rasm yuklash</button>" +
+      "<span id='at-cv-fid-txt' style='font-size:12px;font-weight:700;color:#64748b;'>Face ID rasm kutilmoqda</span>" +
+      "</div>" +
+      "<div style='margin-bottom:12px;'>" +
+      "<div style='display:flex;gap:8px;margin-bottom:6px;'>" +
+      "<input class='at-c-inp' id='at-cv-new-cl' placeholder='Yangi modda matnini kiriting...' />" +
+      "<button type='button' id='at-cv-add-cl' style='padding:7px 14px;border:none;border-radius:7px;background:#0f172a;color:#fff;font-weight:700;white-space:nowrap;cursor:pointer;'>+ Modda qo&#39;shish</button>" +
+      "</div>" +
+      "<div id='at-cv-cl-list' style='display:flex;flex-direction:column;gap:5px;'></div>" +
+      "<div style='text-align:right;margin-top:10px;'>" +
+      "<button type='button' id='at-cv-save-pdf' style='padding:9px 18px;border:none;border-radius:8px;background:#0284c7;color:#fff;font-size:13px;font-weight:800;cursor:pointer;'>Saqlash va PDF shartnoma chiqarish</button>" +
+      "</div></div>" +
+      "<div style='border-top:1px solid #cbd5e1;padding-top:12px;'>" +
+      "<div style='display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;'>" +
+      "<b id='at-cv-count'>Saqlangan shartnomalar</b>" +
+      "<input class='at-c-inp' id='at-cv-search' placeholder='Qidiruv: ism familiya, telefon yoki pasport seriyasi...' style='max-width:380px;' />" +
+      "</div>" +
+      "<div style='overflow-x:auto;border:1px solid #e2e8f0;border-radius:8px;'>" +
+      "<table style='width:100%;border-collapse:collapse;font-size:12px;'><thead><tr style='background:#f1f5f9;'>" +
+      "<th style='padding:7px 8px;text-align:left;'>№</th><th style='padding:7px 8px;text-align:left;'>F.I.Sh</th><th style='padding:7px 8px;text-align:left;'>Telefon</th>" +
+      "<th style='padding:7px 8px;text-align:left;'>Pasport</th><th style='padding:7px 8px;text-align:right;'>Qarz</th><th style='padding:7px 8px;text-align:left;'>Sana</th><th style='padding:7px 8px;text-align:center;'>PDF</th>" +
+      "</tr></thead><tbody id='at-cv-tbody'></tbody></table></div></div></div>";
+
+    document.body.appendChild(view);
+
+    ["click", "mousedown", "keydown", "keyup"].forEach(function (evName) {
+      view.addEventListener(evName, function (ev) {
+        if (ev.target && ev.target.id === "at-cv-back") return;
+        ev.stopPropagation();
+      }, false);
+    });
+
+    renderClausesOnly();
+    renderContractsTableOnly("");
+
+    document.getElementById("at-cv-back").onclick = function () { setContractsMode(false); };
+    document.getElementById("at-cv-cam").onclick = function () {
+      captureFace(function (u) {
+        faceTemp = u;
+        var st = document.getElementById("at-cv-fid-txt");
+        if (st) { st.textContent = "Face ID rasm tayyor"; st.style.color = "#15803d"; }
+      });
+    };
+    document.getElementById("at-cv-up").onclick = function () { document.getElementById("at-cv-file").click(); };
+    document.getElementById("at-cv-file").onchange = function () {
+      var f = this.files && this.files[0]; if (!f) return;
+      var rd = new FileReader();
+      rd.onload = function () {
+        faceTemp = String(rd.result || "");
+        var st = document.getElementById("at-cv-fid-txt");
+        if (st) { st.textContent = "Face ID rasm tayyor"; st.style.color = "#15803d"; }
+      };
+      rd.readAsDataURL(f);
+    };
+    document.getElementById("at-cv-add-cl").onclick = function () {
+      var inp = document.getElementById("at-cv-new-cl");
+      var v = (inp.value || "").trim(); if (!v) return;
+      draftingClauses.push((draftingClauses.length + 1) + ". " + v.replace(/^\d+\.\s*/, ""));
+      inp.value = "";
+      renderClausesOnly();
+    };
+    document.getElementById("at-cv-cl-list").onclick = function (ev) {
+      var b = ev.target && ev.target.closest ? ev.target.closest("[data-rm-cl]") : null;
+      if (!b) return;
+      draftingClauses.splice(parseInt(b.getAttribute("data-rm-cl"), 10), 1);
+      renderClausesOnly();
+    };
+    document.getElementById("at-cv-save-pdf").onclick = function () {
+      var fullName = (document.getElementById("at-cv-name").value || "").trim();
+      var debt = toNum(document.getElementById("at-cv-debt").value);
+      if (!fullName || !debt) { alert("Mijoz F.I.Sh va qarzdorlik summasini kiriting."); return; }
+      var rec = {
+        docNo: "SH-" + String(Date.now()).slice(-6),
+        createdAt: nowText(),
+        fullName: fullName,
+        phone: (document.getElementById("at-cv-phone").value || "").trim(),
+        passport: (document.getElementById("at-cv-pass").value || "").trim().toUpperCase(),
+        debt: debt,
+        dueDate: document.getElementById("at-cv-due").value || todayIso(),
+        basis: (document.getElementById("at-cv-basis").value || "").trim(),
+        clauses: draftingClauses.slice(),
+        faceDataUrl: faceTemp
+      };
+      var list = loadList();
+      list.unshift(rec);
+      saveList(list);
+      faceTemp = "";
+      var st = document.getElementById("at-cv-fid-txt");
+      if (st) { st.textContent = "Face ID rasm kutilmoqda"; st.style.color = "#64748b"; }
+      renderContractsTableOnly(document.getElementById("at-cv-search").value || "");
+      openPdf(rec);
+    };
+    document.getElementById("at-cv-search").oninput = function () {
+      renderContractsTableOnly(this.value || "");
+    };
+    document.getElementById("at-cv-tbody").onclick = function (ev) {
+      var b = ev.target && ev.target.closest ? ev.target.closest("[data-open-pdf]") : null;
+      if (!b) return;
+      var docNo = b.getAttribute("data-open-pdf");
+      var hit = loadList().filter(function (x) { return x.docNo === docNo; })[0];
+      if (hit) openPdf(hit);
+    };
+  }
+
+  function setContractsMode(on) {
+    setModeFlag(on);
+    var v = document.getElementById(VIEW_ID);
+    if (on) mountView();
+    else if (v && v.parentNode) v.parentNode.removeChild(v);
+  }
+
+  document.addEventListener("click", function (ev) {
+    var t = ev.target && ev.target.closest ? ev.target.closest("a,button,div,span,li") : null;
+    if (!t || t.closest("#" + VIEW_ID)) return;
+    var r = t.getBoundingClientRect();
+    if (r.top < -5 || r.top > 90) return;
+    var label = (t.textContent || "").trim();
+    if (label === "Mijozlar shartnoma" || label === "Vazifalar") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      setContractsMode(true);
+    }
+  }, true);
+
+  if (isModeOn()) {
+    if (document.body) mountView();
+    else document.addEventListener("DOMContentLoaded", mountView);
+  }
+})();
 
   </script>
 </body>
