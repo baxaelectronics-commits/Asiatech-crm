@@ -20992,6 +20992,440 @@
   else document.addEventListener("DOMContentLoaded", hydrateSequentialDebtRows);
   setInterval(hydrateSequentialDebtRows, 1500);
 })();
+(function () {
+  if (window.__asiatechMoiskladStylePaymentsReady) return;
+  window.__asiatechMoiskladStylePaymentsReady = true;
+
+  var PAYMENTS_LOG_KEY = "asiatech_debt_sequential_payments_v1";
+  var MODAL_ID = "asiatech-ms-docs-ledger-modal";
+  var LEDGER_BOX_ID = "asiatech-ms-payments-ledger-box";
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function toNum(v) {
+    if (typeof v === "number") return isFinite(v) ? v : 0;
+    var s = String(v || "")
+      .replace(/so'm/gi, "")
+      .replace(/\s+/g, "")
+      .replace(/,/g, ".")
+      .replace(/[^\d.-]/g, "");
+    var n = parseFloat(s);
+    return isFinite(n) ? n : 0;
+  }
+
+  function fmtMoneyComma(n) {
+    var val = toNum(n);
+    var fixed = val.toFixed(2);
+    var parts = fixed.split(".");
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+    return parts[0] + "," + parts[1];
+  }
+
+  function pad2(x) {
+    return x < 10 ? "0" + x : String(x);
+  }
+
+  function nowDateTimeStr() {
+    var d = new Date();
+    return (
+      pad2(d.getDate()) + "." + pad2(d.getMonth() + 1) + "." + d.getFullYear() +
+      " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes())
+    );
+  }
+
+  function parseDateToTs(dtStr) {
+    var m = String(dtStr || "").match(/(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{2}):(\d{2}))?/);
+    if (!m) return 0;
+    return new Date(
+      parseInt(m[3], 10),
+      parseInt(m[2], 10) - 1,
+      parseInt(m[1], 10),
+      m[4] ? parseInt(m[4], 10) : 0,
+      m[5] ? parseInt(m[5], 10) : 0
+    ).getTime();
+  }
+
+  function findOrdersStorageKey() {
+    var bestKey = null;
+    var bestLen = -1;
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (!k || k.indexOf("backup") !== -1) continue;
+      var low = k.toLowerCase();
+      if (low.indexOf("order") === -1 && low.indexOf("buyurtma") === -1) continue;
+      try {
+        var parsed = JSON.parse(localStorage.getItem(k) || "null");
+        if (Array.isArray(parsed) && parsed.length > bestLen) {
+          bestLen = parsed.length;
+          bestKey = k;
+        }
+      } catch (e) {}
+    }
+    return bestKey;
+  }
+
+  function loadOrders() {
+    var key = findOrdersStorageKey();
+    if (!key) return [];
+    try {
+      var arr = JSON.parse(localStorage.getItem(key) || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveOrders(list) {
+    var key = findOrdersStorageKey();
+    if (!key) return;
+    try {
+      localStorage.setItem(key, JSON.stringify(list || []));
+    } catch (e) {}
+  }
+
+  function loadPaymentsLog() {
+    try {
+      var arr = JSON.parse(localStorage.getItem(PAYMENTS_LOG_KEY) || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function savePaymentsLog(list) {
+    try {
+      localStorage.setItem(PAYMENTS_LOG_KEY, JSON.stringify(list || []));
+    } catch (e) {}
+  }
+
+  function buildCombinedDocsLedger(filterCustomer) {
+    var custFilter = String(filterCustomer || "").trim().toLowerCase();
+    var orders = loadOrders();
+    var logs = loadPaymentsLog();
+    var rows = [];
+    var loggedOrderRefs = {};
+
+    for (var l = 0; l < logs.length; l++) {
+      var lg = logs[l];
+      var lCust = String(lg.customer || "Mijoz").trim();
+      if (custFilter && lCust.toLowerCase().indexOf(custFilter) === -1 && custFilter.indexOf(lCust.toLowerCase()) === -1) {
+        continue;
+      }
+      var payNum = String(lg.payNumber || ("00" + (680 + l))).padStart(5, "0");
+      var payDt = String(lg.paidAt || nowDateTimeStr());
+      var ordRef = String(lg.orderNumber || "");
+      if (ordRef) loggedOrderRefs[ordRef + "|" + Math.round(toNum(lg.amount))] = true;
+
+      rows.push({
+        kind: "payment",
+        docType: "Kiruvchi to'lov",
+        number: payNum,
+        date: payDt,
+        ts: parseDateToTs(payDt),
+        customer: lCust,
+        org: "Uzun tumani ASIA TECH",
+        amount: toNum(lg.amount),
+        currency: "so'm",
+        status: "TO'LANDI",
+        note: ordRef ? ("Buyurtma #" + ordRef + " uchun") : ""
+      });
+    }
+
+    for (var i = 0; i < orders.length; i++) {
+      var o = orders[i];
+      if (!o || typeof o !== "object") continue;
+      var oCust = String(o.customer || o.client || o.mijoz || "Yangi xaridor").trim();
+      if (custFilter && oCust.toLowerCase().indexOf(custFilter) === -1 && custFilter.indexOf(oCust.toLowerCase()) === -1) {
+        continue;
+      }
+      var num = String(o.number || o.num || o.raqam || o.id || (i + 1)).replace(/[^\d]/g, "") || String(i + 1);
+      var dt = String(o.date || o.createdAt || o.sana || nowDateTimeStr()).trim();
+      var org = String(o.org || "Uzun tumani ASIA TECH").trim();
+      var total = toNum(o.total || o.summa || 0);
+      var paid = toNum(o.paid || o.tolangan || 0);
+
+      rows.push({
+        kind: "order",
+        docType: "Xaridor buyurtmasi",
+        number: num,
+        date: dt,
+        ts: parseDateToTs(dt),
+        customer: oCust,
+        org: org,
+        amount: total,
+        currency: "so'm",
+        status: "Yangi",
+        note: ""
+      });
+
+      if (paid > 0 && !loggedOrderRefs[num + "|" + Math.round(paid)]) {
+        var autoPayNum = String(num).padStart(5, "0");
+        rows.push({
+          kind: "payment",
+          docType: "Kiruvchi to'lov",
+          number: autoPayNum,
+          date: dt,
+          ts: parseDateToTs(dt) + 1000,
+          customer: oCust,
+          org: org,
+          amount: paid,
+          currency: "so'm",
+          status: "TO'LANDI",
+          note: "Buyurtma #" + num
+        });
+      }
+    }
+
+    rows.sort(function (a, b) {
+      if (b.ts !== a.ts) return b.ts - a.ts;
+      return parseInt(b.number || "0", 10) - parseInt(a.number || "0", 10);
+    });
+
+    return rows;
+  }
+
+  function buildMoiskladTableHtml(docs, showCustomerCol) {
+    if (!docs.length) {
+      return "<div style='padding:18px;text-align:center;color:#64748b;font-size:12px;'>Hujjatlar va to'lovlar topilmadi.</div>";
+    }
+
+    var html =
+      "<div style='overflow-x:auto;border:1px solid #cbd5e1;border-radius:4px;background:#ffffff;'>" +
+      "<table style='width:100%;border-collapse:collapse;font-size:12.5px;color:#1e293b;font-family:\"Segoe UI\",Arial,sans-serif;'>" +
+      "<thead>" +
+      "<tr style='background:#f8fafc;border-bottom:1px solid #cbd5e1;color:#475569;font-size:11.5px;'>" +
+      "<th style='padding:9px 10px;text-align:left;font-weight:600;'>Hujjat turi</th>" +
+      "<th style='padding:9px 10px;text-align:left;font-weight:600;'>Raqam</th>" +
+      "<th style='padding:9px 10px;text-align:left;font-weight:600;'>Vaqt</th>" +
+      (showCustomerCol ? "<th style='padding:9px 10px;text-align:left;font-weight:600;'>Kontragent</th>" : "") +
+      "<th style='padding:9px 10px;text-align:left;font-weight:600;'>Tashkilot</th>" +
+      "<th style='padding:9px 10px;text-align:right;font-weight:600;'>Summa</th>" +
+      "<th style='padding:9px 8px;text-align:left;font-weight:600;width:52px;'>Valyuta</th>" +
+      "<th style='padding:9px 10px;text-align:left;font-weight:600;width:110px;'>Holat</th>" +
+      "</tr>" +
+      "</thead><tbody>";
+
+    for (var i = 0; i < docs.length; i++) {
+      var d = docs[i];
+      var isPayment = d.kind === "payment";
+      var rowBg = i === 0 ? "#fef9c3" : "#ffffff";
+      var badgeHtml = isPayment
+        ? "<span style='display:inline-block;min-width:78px;text-align:center;padding:3px 9px;border-radius:3px;background:#dc2626;color:#ffffff;font-size:10.5px;font-weight:800;letter-spacing:0.3px;'>TO&#39;LANDI</span>"
+        : "<span style='display:inline-block;min-width:78px;text-align:center;padding:3px 9px;border-radius:3px;background:#ea580c;color:#ffffff;font-size:10.5px;font-weight:800;'>Yangi</span>";
+
+      html +=
+        "<tr style='background:" + rowBg + ";border-bottom:1px solid #e2e8f0;'>" +
+        "<td style='padding:8px 10px;font-weight:500;color:#0f172a;white-space:nowrap;'>" + esc(d.docType) + "</td>" +
+        "<td style='padding:8px 10px;white-space:nowrap;'>" +
+        "<a href='javascript:void(0)' style='color:#0284c7;text-decoration:underline;font-weight:600;'>" + esc(d.number) + "</a>" +
+        "</td>" +
+        "<td style='padding:8px 10px;white-space:nowrap;color:#334155;'>" + esc(d.date) + "</td>" +
+        (showCustomerCol ? "<td style='padding:8px 10px;font-weight:700;color:#0f172a;'>" + esc(d.customer) + "</td>" : "") +
+        "<td style='padding:8px 10px;white-space:nowrap;color:#334155;'>" + esc(d.org) + "</td>" +
+        "<td style='padding:8px 10px;text-align:right;font-weight:700;white-space:nowrap;color:#0f172a;'>" + esc(fmtMoneyComma(d.amount)) + "</td>" +
+        "<td style='padding:8px 8px;color:#475569;white-space:nowrap;'>" + esc(d.currency) + "</td>" +
+        "<td style='padding:8px 10px;white-space:nowrap;'>" + badgeHtml + "</td>" +
+        "</tr>";
+    }
+
+    html += "</tbody></table></div>";
+    return html;
+  }
+
+  function recordPaymentForCustomer(customerName, amount, dateStr, orderNum) {
+    var payAmt = Math.max(0, toNum(amount));
+    if (!payAmt) return;
+    var cust = String(customerName || "Mijoz").trim();
+    var orders = loadOrders();
+    var rem = payAmt;
+
+    var matched = [];
+    for (var i = 0; i < orders.length; i++) {
+      var o = orders[i];
+      if (!o || typeof o !== "object") continue;
+      var oCust = String(o.customer || o.client || o.mijoz || "").trim().toLowerCase();
+      if (oCust === cust.toLowerCase() || oCust.indexOf(cust.toLowerCase()) !== -1) {
+        matched.push({ idx: i, ts: parseDateToTs(o.date || o.sana || ""), ord: o });
+      }
+    }
+    matched.sort(function (a, b) { return a.ts - b.ts; });
+
+    for (var m = 0; m < matched.length; m++) {
+      if (rem <= 0) break;
+      var ord = matched[m].ord;
+      var num = String(ord.number || ord.id || "");
+      if (orderNum && num !== String(orderNum)) continue;
+      var tot = toNum(ord.total || ord.summa || 0);
+      var pd = toNum(ord.paid || ord.tolangan || 0);
+      var debt = Math.max(0, tot - pd);
+      if (debt <= 0 && !orderNum) continue;
+      var take = debt > 0 ? Math.min(debt, rem) : rem;
+      ord.paid = pd + take;
+      ord.tolangan = pd + take;
+      rem -= take;
+    }
+
+    saveOrders(orders);
+
+    var logs = loadPaymentsLog();
+    var nextPayNum = String(680 + logs.length + 1).padStart(5, "0");
+    logs.unshift({
+      id: "pay_" + Date.now(),
+      payNumber: nextPayNum,
+      customer: cust,
+      orderNumber: orderNum || (matched[0] ? String(matched[0].ord.number || "") : ""),
+      paidAt: dateStr || nowDateTimeStr(),
+      amount: payAmt
+    });
+    savePaymentsLog(logs);
+  }
+
+  function openCustomerDocumentsModal(customerName) {
+    var old = document.getElementById(MODAL_ID);
+    if (old) old.remove();
+
+    var modal = document.createElement("div");
+    modal.id = MODAL_ID;
+    modal.style.cssText =
+      "position:fixed;inset:0;background:rgba(15,23,42,0.72);display:flex;align-items:center;" +
+      "justify-content:center;z-index:2147483647;padding:14px;font-family:\"Segoe UI\",Arial,sans-serif;";
+
+    function renderModalContent() {
+      var docs = buildCombinedDocsLedger(customerName);
+      var totalOrdersSum = 0;
+      var totalPaidSum = 0;
+      for (var i = 0; i < docs.length; i++) {
+        if (docs[i].kind === "order") totalOrdersSum += docs[i].amount;
+        else totalPaidSum += docs[i].amount;
+      }
+      var debtLeft = Math.max(0, totalOrdersSum - totalPaidSum);
+
+      modal.innerHTML =
+        "<div style='width:100%;max-width:960px;background:#f8fafc;color:#0f172a;border-radius:8px;overflow:hidden;border:1px solid #cbd5e1;box-shadow:0 22px 54px rgba(0,0,0,0.4);display:flex;flex-direction:column;max-height:92vh;'>" +
+        "<div style='padding:11px 16px;background:#ffffff;border-bottom:1px solid #cbd5e1;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;'>" +
+        "<div style='display:flex;align-items:center;gap:10px;'>" +
+        "<span style='font-size:16px;font-weight:800;color:#0f172a;'>" + esc(customerName) + "</span>" +
+        "<span style='padding:3px 9px;border-radius:4px;background:#e0f2fe;color:#0369a1;font-size:11px;font-weight:700;'>Hujjatlar va To'lovlar</span>" +
+        "</div>" +
+        "<button type='button' id='at-ms-close' style='padding:5px 12px;border:1px solid #cbd5e1;border-radius:4px;background:#ffffff;color:#0f172a;font-size:12px;font-weight:700;cursor:pointer;'>Yopish</button>" +
+        "</div>" +
+        "<div style='padding:12px 16px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;'>" +
+        "<div style='display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;background:#ffffff;padding:10px 12px;border:1px solid #cbd5e1;border-radius:6px;'>" +
+        "<div style='flex:1;min-width:150px;'>" +
+        "<label style='display:block;font-size:11px;font-weight:700;color:#475569;margin-bottom:3px;'>Kiruvchi to'lov summasi (so'm)</label>" +
+        "<input type='number' id='at-ms-pay-amt' value='" + Math.round(debtLeft) + "' min='0' step='1000' style='width:100%;box-sizing:border-box;padding:6px 9px;border:1px solid #94a3b8;border-radius:4px;font-size:13px;font-weight:800;' />" +
+        "</div>" +
+        "<div style='width:170px;'>" +
+        "<label style='display:block;font-size:11px;font-weight:700;color:#475569;margin-bottom:3px;'>Vaqt (sana va soat)</label>" +
+        "<input type='text' id='at-ms-pay-dt' value='" + esc(nowDateTimeStr()) + "' style='width:100%;box-sizing:border-box;padding:6px 9px;border:1px solid #94a3b8;border-radius:4px;font-size:12px;font-weight:700;' />" +
+        "</div>" +
+        "<button type='button' id='at-ms-pay-save' style='padding:7px 14px;border:none;border-radius:4px;background:#65a30d;color:#ffffff;font-size:12px;font-weight:800;cursor:pointer;'>+ Kiruvchi to'lov qo'shish</button>" +
+        "</div>" +
+        buildMoiskladTableHtml(docs, false) +
+        "</div>" +
+        "<div style='padding:9px 16px;background:#ffffff;border-top:1px solid #cbd5e1;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:12px;'>" +
+        "<span>Buyurtmalar: <b>" + esc(fmtMoneyComma(totalOrdersSum)) + " so'm</b> | To'landi: <b style='color:#dc2626;'>" + esc(fmtMoneyComma(totalPaidSum)) + " so'm</b></span>" +
+        "<span>Qoldiq qarz: <b>" + esc(fmtMoneyComma(debtLeft)) + " so'm</b></span>" +
+        "</div>" +
+        "</div>";
+
+      document.getElementById("at-ms-close").onclick = function () {
+        if (modal.parentNode) modal.parentNode.removeChild(modal);
+      };
+      document.getElementById("at-ms-pay-save").onclick = function () {
+        var amt = toNum(document.getElementById("at-ms-pay-amt").value);
+        var dt = (document.getElementById("at-ms-pay-dt").value || "").trim() || nowDateTimeStr();
+        if (!amt) return;
+        recordPaymentForCustomer(customerName, amt, dt, "");
+        renderModalContent();
+        renderInlineCrmLedger();
+      };
+    }
+
+    renderModalContent();
+    modal.addEventListener("click", function (ev) {
+      if (ev.target === modal && modal.parentNode) modal.parentNode.removeChild(modal);
+    });
+    document.body.appendChild(modal);
+  }
+
+  function renderInlineCrmLedger() {
+    var bodyText = document.body ? (document.body.textContent || "") : "";
+    if (bodyText.indexOf("Mijozlar qarzdorligi") === -1 && bodyText.indexOf("To'lovlar tarixi") === -1) {
+      return;
+    }
+
+    var searchInp = document.querySelector("input[placeholder*='SHERZOD'], input[placeholder*='Mijoz'], input[type='text']");
+    var filterVal = searchInp ? (searchInp.value || "").trim() : "";
+
+    var rows = document.querySelectorAll("table tbody tr");
+    for (var r = 0; r < rows.length; r++) {
+      var tr = rows[r];
+      if (!tr || tr.textContent.indexOf("Qarz sababi:") === -1) continue;
+      var firstTd = tr.querySelector("td");
+      if (!firstTd) continue;
+      var lines = (firstTd.innerText || "").split("\n").map(function (s) { return s.trim(); }).filter(Boolean);
+      var custName = lines[0] || "Mijoz";
+
+      var lastTd = tr.querySelectorAll("td")[tr.querySelectorAll("td").length - 1];
+      if (lastTd && !lastTd.querySelector(".at-ms-docs-btn")) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "at-ms-docs-btn";
+        btn.textContent = "Hujjatlar / To'lovlar";
+        btn.style.cssText =
+          "margin-left:6px;padding:4px 9px;border:none;border-radius:4px;background:#0284c7;" +
+          "color:#ffffff;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;";
+        (function (cName) {
+          btn.onclick = function (ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            openCustomerDocumentsModal(cName);
+          };
+        })(custName);
+        lastTd.appendChild(btn);
+      }
+    }
+
+    var mainTable = document.querySelector("table");
+    if (!mainTable || !mainTable.parentNode) return;
+
+    var box = document.getElementById(LEDGER_BOX_ID);
+    if (!box) {
+      box = document.createElement("div");
+      box.id = LEDGER_BOX_ID;
+      box.style.cssText = "margin-top:16px;";
+      mainTable.parentNode.insertBefore(box, mainTable.nextSibling);
+    }
+
+    var docs = buildCombinedDocsLedger(filterVal);
+    var nextHtml =
+      "<div style='display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;'>" +
+      "<div style='display:flex;gap:6px;align-items:center;'>" +
+      "<span style='padding:5px 12px;border:1px solid #0284c7;border-radius:4px;background:#ffffff;color:#0284c7;font-size:12px;font-weight:700;'>Hujjatlar va To'lovlar (" + docs.length + ")</span>" +
+      (filterVal ? "<span style='font-size:12px;color:#475569;'>Filtr: <b>" + esc(filterVal) + "</b></span>" : "") +
+      "</div>" +
+      "</div>" +
+      buildMoiskladTableHtml(docs, true);
+
+    if (box.dataset.atRendered !== nextHtml) {
+      box.dataset.atRendered = nextHtml;
+      box.innerHTML = nextHtml;
+    }
+  }
+
+  window.asiatechOpenCustomerDocs = openCustomerDocumentsModal;
+
+  if (document.body) renderInlineCrmLedger();
+  else document.addEventListener("DOMContentLoaded", renderInlineCrmLedger);
+  setInterval(renderInlineCrmLedger, 1500);
+})();
 
   </script>
 </body>
