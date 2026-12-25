@@ -27580,6 +27580,359 @@
   ensureFloatingTab();
   setInterval(hideLegacyContractView, 1200);
 })();
+(function () {
+  if (window.__asiatechLeftDrawerContractV2) return;
+  window.__asiatechLeftDrawerContractV2 = true;
+
+  var STORAGE_KEY = "asiatech_debt_contracts_v1";
+  var DRAWER_ID = "at-left-contract-drawer";
+  var faceData = "";
+  var extraClauses = [];
+
+  var BASE_CLAUSES = [
+    "Shartnoma predmeti: Qarz beruvchi (Asiaelectronics Technology Company / Himoydinov Bahodir, tel: +998777772268) tomonidan Qarz oluvchiga kelishilgan summa yoki tovar bo'yicha qarz rasmiylashtirildi.",
+    "Qaytarish muddati: Qarz oluvchi kelishilgan sanagacha qarz summasini to'liq qaytarish majburiyatini oladi.",
+    "Javobgarlik: Muddat o'tib ketgan taqdirda qoldiq summa bo'yicha O'zbekiston Respublikasi qonunchiligida belgilangan choralar qo'llaniladi.",
+    "Identifikatsiya: Pasport seriya/raqami va Face ID tasviri shartnoma ilovasi sifatida kuchga ega.",
+    "Nizolarni hal etish: Nizolar o'zaro kelishuv yo'li bilan, kelishilmasa sud tartibida ko'rib chiqiladi."
+  ];
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function toNum(v) {
+    var n = parseFloat(String(v || "").replace(/\s+/g, "").replace(/,/g, ".").replace(/[^\d.-]/g, ""));
+    return isFinite(n) ? n : 0;
+  }
+
+  function fmtSum(n) {
+    return String(Math.round(toNum(n))).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function pad2(n) { return n < 10 ? "0" + n : String(n); }
+
+  function nowText() {
+    var d = new Date();
+    return pad2(d.getDate()) + "." + pad2(d.getMonth() + 1) + "." + d.getFullYear() + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+  }
+
+  function todayIso() {
+    var d = new Date();
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+  }
+
+  function loadList() {
+    try {
+      var arr = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) { return []; }
+  }
+
+  function saveList(arr) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(arr || []));
+      return true;
+    } catch (e) {
+      alert("Xotira to'lgan. Face ID rasmni kichikroq tanlang.");
+      return false;
+    }
+  }
+
+  function cleanupFloatingAndLegacy() {
+    var floatingTab = document.getElementById("at-left-contract-tab");
+    if (floatingTab && floatingTab.parentNode) floatingTab.parentNode.removeChild(floatingTab);
+
+    var legacy = document.getElementById("asiatech-contracts-only-view");
+    if (legacy) {
+      legacy.style.setProperty("display", "none", "important");
+      legacy.style.setProperty("pointer-events", "none", "important");
+    }
+    document.body.classList.remove("at-contracts-mode");
+  }
+
+  function shrinkFace(src, cb) {
+    var img = new Image();
+    img.onload = function () {
+      var c = document.createElement("canvas");
+      c.width = 220;
+      c.height = 220;
+      c.getContext("2d").drawImage(img, 0, 0, 220, 220);
+      cb(c.toDataURL("image/jpeg", 0.65));
+    };
+    img.onerror = function () { cb(src); };
+    img.src = src;
+  }
+
+  function startCamera(cb) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      alert("Kamera topilmadi. Rasm yuklash tugmasidan foydalaning.");
+      return;
+    }
+    var box = document.createElement("div");
+    box.style.cssText = "position:fixed;inset:0;background:rgba(2,6,23,0.92);display:flex;align-items:center;justify-content:center;z-index:2147483647;padding:16px;";
+    box.innerHTML =
+      "<div style='background:#0f172a;color:#fff;padding:16px;border-radius:14px;border:1px solid #334155;max-width:390px;width:100%;text-align:center;'>" +
+      "<div style='font-weight:800;margin-bottom:10px;'>Face ID Kamera</div>" +
+      "<video id='atl-vid' autoplay playsinline style='width:100%;border-radius:10px;background:#000;'></video>" +
+      "<div style='display:flex;gap:10px;justify-content:center;margin-top:12px;'>" +
+      "<button type='button' id='atl-snap' style='padding:9px 16px;background:#10b981;color:#fff;border:0;border-radius:8px;font-weight:700;cursor:pointer;'>Rasmga olish</button>" +
+      "<button type='button' id='atl-stop' style='padding:9px 16px;background:#334155;color:#fff;border:0;border-radius:8px;font-weight:700;cursor:pointer;'>Yopish</button>" +
+      "</div></div>";
+    document.body.appendChild(box);
+
+    var vid = document.getElementById("atl-vid");
+    var stream = null;
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false })
+      .then(function (s) { stream = s; vid.srcObject = s; })
+      .catch(function () { alert("Kameraga ruxsat berilmadi."); closeCam(); });
+
+    function closeCam() {
+      if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+      if (box.parentNode) box.parentNode.removeChild(box);
+    }
+
+    document.getElementById("atl-snap").onclick = function () {
+      var c = document.createElement("canvas");
+      c.width = 220;
+      c.height = 220;
+      c.getContext("2d").drawImage(vid, 0, 0, 220, 220);
+      var url = c.toDataURL("image/jpeg", 0.65);
+      closeCam();
+      cb(url);
+    };
+    document.getElementById("atl-stop").onclick = closeCam;
+  }
+
+  function printPdf(rec) {
+    var w = window.open("", "_blank", "width=920,height=960");
+    if (!w) { alert("Brauzerda yangi oynaga ruxsat bering."); return; }
+
+    var faceHtml = rec.faceDataUrl
+      ? "<img src='" + rec.faceDataUrl + "' style='width:132px;height:132px;object-fit:cover;border:2px solid #0f172a;border-radius:8px;' />"
+      : "<div style='width:132px;height:132px;border:1px dashed #64748b;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:11px;color:#64748b;'>Face ID yo'q</div>";
+
+    var clauses = (Array.isArray(rec.clauses) && rec.clauses.length ? rec.clauses : BASE_CLAUSES)
+      .map(function (cl, i) {
+        var clean = String(cl || "").replace(/^\d+(-modda)?\.?\s*/i, "");
+        return "<p style='margin:0 0 7px 0;font-size:13px;line-height:1.55;'><b>" + (i + 1) + "-modda.</b> " + esc(clean) + "</p>";
+      }).join("");
+
+    w.document.open();
+    w.document.write(
+      "<!DOCTYPE html><html><head><meta charset='utf-8'><title>" + esc(rec.docNo) + " — PDF</title>" +
+      "<style>body{font-family:Segoe UI,Arial,sans-serif;padding:22px;color:#0f172a;}@media print{.no-print{display:none;}}</style></head><body>" +
+      "<div class='no-print' style='display:flex;justify-content:space-between;margin-bottom:12px;'>" +
+      "<b>Qarz oldi-berdi shartnomasi (PDF)</b>" +
+      "<button onclick='window.print()' style='padding:8px 16px;background:#059669;color:#fff;border:0;border-radius:6px;font-weight:700;cursor:pointer;'>PDF saqlash / Chop etish</button>" +
+      "</div>" +
+      "<div style='border:2px solid #0f172a;border-radius:10px;padding:22px;'>" +
+      "<h2 style='text-align:center;margin:0 0 6px 0;'>QARZ OLDI-BERDI SHARTNOMASI № " + esc(rec.docNo) + "</h2>" +
+      "<div style='text-align:center;font-size:12px;color:#475569;margin-bottom:14px;'>Sana: <b>" + esc(rec.createdAt) + "</b> | Asos: <b>" + esc(rec.basis || "-") + "</b></div>" +
+      "<div style='display:flex;justify-content:space-between;gap:16px;margin-bottom:14px;'>" +
+      "<div style='flex:1;font-size:13px;line-height:1.7;'>" +
+      "<div><b>Qarz beruvchi:</b> Asiaelectronics Technology Company (Himoydinov Bahodir, +998777772268)</div>" +
+      "<div><b>Mijoz (F.I.Sh):</b> " + esc(rec.fullName) + "</div>" +
+      "<div><b>Telefon:</b> " + esc(rec.phone || "-") + "</div>" +
+      "<div><b>Pasport seriya/raqami:</b> <code>" + esc(rec.passport || "-") + "</code></div>" +
+      "<div><b>Qarzdorlik summasi:</b> <b style='color:#dc2626;'>" + esc(fmtSum(rec.debt)) + "</b></div>" +
+      "<div><b>Kelishilgan sana:</b> <b>" + esc(rec.dueDate || "-") + "</b></div>" +
+      "</div><div>" + faceHtml + "<div style='font-size:10px;text-align:center;color:#475569;margin-top:4px;'>Face ID</div></div></div>" +
+      "<div style='background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:14px;'>" +
+      "<div style='font-weight:800;margin-bottom:8px;'>Shartnoma moddalari:</div>" + clauses + "</div>" +
+      "<div style='display:flex;justify-content:space-between;margin-top:28px;font-size:12.5px;'>" +
+      "<div style='border-top:1px solid #0f172a;padding-top:6px;width:45%;'>Qarz beruvchi: _____________</div>" +
+      "<div style='border-top:1px solid #0f172a;padding-top:6px;width:45%;text-align:right;'>Mijoz: _____________</div>" +
+      "</div></div></body></html>"
+    );
+    w.document.close();
+    w.focus();
+  }
+
+  function renderList() {
+    var box = document.getElementById("atl-list");
+    var stat = document.getElementById("atl-stat");
+    var qEl = document.getElementById("atl-search");
+    if (!box) return;
+
+    var needle = String(qEl ? qEl.value : "").trim().toLowerCase();
+    var all = loadList();
+    var rows = all.filter(function (r) {
+      if (!needle) return true;
+      return [r.fullName, r.phone, r.passport, r.docNo, r.basis].join(" ").toLowerCase().indexOf(needle) !== -1;
+    });
+
+    if (stat) stat.textContent = all.length + " ta shartnoma";
+    box.innerHTML = rows.map(function (r) {
+      return "<div style='border:1px solid #334155;background:#1e293b;border-radius:10px;padding:10px;margin-bottom:8px;'>" +
+        "<div style='display:flex;justify-content:space-between;align-items:center;gap:6px;'>" +
+        "<b style='color:#34d399;font-size:12px;'>" + esc(r.docNo) + "</b>" +
+        "<button type='button' data-pdf='" + esc(r.docNo) + "' style='padding:4px 10px;border:0;border-radius:6px;background:#10b981;color:#0f172a;font-weight:800;font-size:11px;cursor:pointer;'>PDF</button>" +
+        "</div>" +
+        "<div style='color:#fff;font-weight:700;font-size:13px;margin-top:4px;'>" + esc(r.fullName) + "</div>" +
+        "<div style='color:#cbd5e1;font-size:11.5px;'>" + esc(r.phone || "-") + " • <code>" + esc(r.passport || "-") + "</code></div>" +
+        "<div style='color:#fca5a5;font-weight:800;font-size:12px;margin-top:3px;'>" + esc(fmtSum(r.debt)) + " (" + esc(r.dueDate || "-") + ")</div>" +
+        "</div>";
+    }).join("") || "<div style='color:#94a3b8;font-size:12px;text-align:center;padding:12px;'>Shartnoma topilmadi</div>";
+  }
+
+  function updateFacePreview(url) {
+    faceData = url;
+    var p = document.getElementById("atl-face");
+    if (!p) return;
+    p.innerHTML = url
+      ? "<img src='" + url + "' style='width:100%;height:100%;object-fit:cover;' />"
+      : "<span style='font-size:11px;color:#94a3b8;'>Face ID</span>";
+  }
+
+  function openLeftDrawer() {
+    cleanupFloatingAndLegacy();
+    var drawer = document.getElementById(DRAWER_ID);
+    if (drawer) {
+      drawer.style.transform = "translateX(0)";
+      renderList();
+      return;
+    }
+
+    drawer = document.createElement("aside");
+    drawer.id = DRAWER_ID;
+    drawer.style.cssText =
+      "position:fixed;top:0;left:0;bottom:0;width:440px;max-width:96vw;z-index:2147483647;" +
+      "background:#0f172a;color:#f8fafc;border-right:2px solid #10b981;" +
+      "box-shadow:12px 0 40px rgba(0,0,0,0.55);display:flex;flex-direction:column;" +
+      "font-family:Segoe UI,Arial,sans-serif;transition:transform .2s ease;";
+
+    drawer.innerHTML =
+      "<div style='padding:14px 16px;background:#020617;border-bottom:1px solid #1e293b;display:flex;justify-content:space-between;align-items:center;'>" +
+      "<div><div style='font-size:15px;font-weight:800;color:#34d399;'>Mijozlar shartnoma</div>" +
+      "<div id='atl-stat' style='font-size:11px;color:#94a3b8;'>0 ta shartnoma</div></div>" +
+      "<button type='button' id='atl-close' style='padding:6px 12px;border:1px solid #475569;border-radius:7px;background:#1e293b;color:#fff;font-weight:700;cursor:pointer;'>Yopish</button>" +
+      "</div>" +
+      "<div style='padding:14px 16px;overflow-y:auto;flex:1;'>" +
+      "<div style='display:flex;gap:12px;align-items:center;margin-bottom:12px;'>" +
+      "<div id='atl-face' style='width:78px;height:78px;border-radius:10px;border:2px dashed #475569;background:#1e293b;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;'><span style='font-size:11px;color:#94a3b8;'>Face ID</span></div>" +
+      "<div style='display:flex;flex-direction:column;gap:6px;flex:1;'>" +
+      "<button type='button' id='atl-cam' style='padding:7px 10px;border:0;border-radius:7px;background:#10b981;color:#0f172a;font-weight:800;font-size:12px;cursor:pointer;'>Face ID (Kamera)</button>" +
+      "<input type='file' id='atl-file' accept='image/*' style='display:none;' />" +
+      "<button type='button' id='atl-up' style='padding:7px 10px;border:1px solid #475569;border-radius:7px;background:#1e293b;color:#fff;font-weight:700;font-size:12px;cursor:pointer;'>Rasm yuklash</button>" +
+      "</div></div>" +
+      "<div style='display:grid;gap:8px;'>" +
+      "<input id='atl-name' type='text' autocomplete='off' placeholder='Ism familiyasi (F.I.Sh)' style='padding:9px 11px;border:1px solid #475569;border-radius:8px;background:#1e293b;color:#fff;font-size:13px;' />" +
+      "<input id='atl-phone' type='text' autocomplete='off' placeholder='Telefon nomeri (+998...)' style='padding:9px 11px;border:1px solid #475569;border-radius:8px;background:#1e293b;color:#fff;font-size:13px;' />" +
+      "<input id='atl-pass' type='text' autocomplete='off' placeholder='Pasport seriyasi (AA1234567)' style='padding:9px 11px;border:1px solid #475569;border-radius:8px;background:#1e293b;color:#fff;font-size:13px;font-family:monospace;text-transform:uppercase;' />" +
+      "<div style='display:grid;grid-template-columns:1fr 1fr;gap:8px;'>" +
+      "<input id='atl-debt' type='number' min='0' step='1000' placeholder='Qarz summasi' style='padding:9px 11px;border:1px solid #475569;border-radius:8px;background:#1e293b;color:#fff;font-size:13px;' />" +
+      "<input id='atl-due' type='date' value='" + todayIso() + "' style='padding:9px 11px;border:1px solid #475569;border-radius:8px;background:#1e293b;color:#fff;font-size:13px;' />" +
+      "</div>" +
+      "<input id='atl-basis' type='text' autocomplete='off' placeholder='Shartnoma asosi (Buyurtma №...)' style='padding:9px 11px;border:1px solid #475569;border-radius:8px;background:#1e293b;color:#fff;font-size:13px;' />" +
+      "<div style='display:flex;gap:6px;'>" +
+      "<input id='atl-cl-inp' type='text' autocomplete='off' placeholder='PDF modda qo&#39;shish...' style='flex:1;padding:8px 10px;border:1px solid #475569;border-radius:8px;background:#020617;color:#fff;font-size:12.5px;' />" +
+      "<button type='button' id='atl-cl-add' style='padding:8px 12px;border:0;border-radius:8px;background:#334155;color:#fff;font-weight:700;font-size:12px;cursor:pointer;'>+ Modda</button>" +
+      "</div>" +
+      "<div id='atl-cl-cnt' style='font-size:11px;color:#34d399;font-weight:700;'>PDF moddalari: " + BASE_CLAUSES.length + " ta (ekranda yashirin)</div>" +
+      "<button type='button' id='atl-save' style='padding:11px;border:0;border-radius:9px;background:#10b981;color:#0f172a;font-size:13.5px;font-weight:900;cursor:pointer;margin-top:2px;'>Saqlash va PDF shartnoma</button>" +
+      "</div>" +
+      "<div style='margin-top:16px;padding-top:12px;border-top:1px solid #1e293b;'>" +
+      "<input id='atl-search' type='text' autocomplete='off' placeholder='Qidiruv: F.I.Sh, telefon, pasport...' style='width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #475569;border-radius:8px;background:#020617;color:#fff;font-size:12.5px;margin-bottom:10px;' />" +
+      "<div id='atl-list'></div>" +
+      "</div></div>";
+
+    document.body.appendChild(drawer);
+
+    document.getElementById("atl-close").onclick = function () { drawer.style.transform = "translateX(-100%)"; };
+    document.getElementById("atl-cam").onclick = function () { startCamera(updateFacePreview); };
+    document.getElementById("atl-up").onclick = function () { document.getElementById("atl-file").click(); };
+    document.getElementById("atl-file").onchange = function () {
+      var f = this.files && this.files[0];
+      if (!f) return;
+      var rd = new FileReader();
+      rd.onload = function () { shrinkFace(String(rd.result || ""), updateFacePreview); };
+      rd.readAsDataURL(f);
+    };
+
+    document.getElementById("atl-cl-add").onclick = function () {
+      var inp = document.getElementById("atl-cl-inp");
+      var v = (inp.value || "").trim().replace(/^\d+(-modda)?\.?\s*/i, "");
+      if (!v) return;
+      extraClauses.push(v);
+      inp.value = "";
+      var c = document.getElementById("atl-cl-cnt");
+      if (c) c.textContent = "PDF moddalari: " + (BASE_CLAUSES.length + extraClauses.length) + " ta (ekranda yashirin)";
+    };
+
+    document.getElementById("atl-save").onclick = function () {
+      var fullName = (document.getElementById("atl-name").value || "").trim();
+      var debt = toNum(document.getElementById("atl-debt").value);
+      if (!fullName || !debt) { alert("Mijoz F.I.Sh va qarz summasini kiriting."); return; }
+
+      var rec = {
+        docNo: "SH-" + String(Date.now()).slice(-6),
+        createdAt: nowText(),
+        fullName: fullName,
+        phone: (document.getElementById("atl-phone").value || "").trim(),
+        passport: (document.getElementById("atl-pass").value || "").trim().toUpperCase(),
+        debt: debt,
+        dueDate: document.getElementById("atl-due").value || todayIso(),
+        basis: (document.getElementById("atl-basis").value || "").trim(),
+        clauses: BASE_CLAUSES.concat(extraClauses),
+        faceDataUrl: faceData
+      };
+      var list = loadList();
+      list.unshift(rec);
+      if (!saveList(list)) return;
+
+      updateFacePreview("");
+      extraClauses = [];
+      var c = document.getElementById("atl-cl-cnt");
+      if (c) c.textContent = "PDF moddalari: " + BASE_CLAUSES.length + " ta (ekranda yashirin)";
+      renderList();
+      printPdf(rec);
+    };
+
+    document.getElementById("atl-search").oninput = renderList;
+    document.getElementById("atl-list").onclick = function (ev) {
+      var b = ev.target && ev.target.closest ? ev.target.closest("[data-pdf]") : null;
+      if (!b) return;
+      var hit = loadList().filter(function (x) { return x.docNo === b.getAttribute("data-pdf"); })[0];
+      if (hit) printPdf(hit);
+    };
+
+    renderList();
+  }
+
+  ["keydown", "keypress", "keyup", "beforeinput", "focusin"].forEach(function (evName) {
+    window.addEventListener(evName, function (ev) {
+      var drawer = document.getElementById(DRAWER_ID);
+      if (!drawer || drawer.style.transform === "translateX(-100%)") return;
+      var active = document.activeElement;
+      if (active && active.closest && active.closest("#" + DRAWER_ID)) {
+        ev.stopPropagation();
+        if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+      }
+    }, true);
+  });
+
+  document.addEventListener("click", function (ev) {
+    var t = ev.target && ev.target.closest ? ev.target.closest("a,button,div,span,li") : null;
+    if (!t || t.closest("#" + DRAWER_ID)) return;
+    var r = t.getBoundingClientRect();
+    if (r.top < -5 || r.top > 95) return;
+    var txt = (t.textContent || "").trim();
+    if (txt === "Mijozlar shartnoma" || txt === "Vazifalar" || txt === "Задачи") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+      openLeftDrawer();
+    }
+  }, true);
+
+  cleanupFloatingAndLegacy();
+  setInterval(cleanupFloatingAndLegacy, 1200);
+})();
 
   </script>
 </body>
