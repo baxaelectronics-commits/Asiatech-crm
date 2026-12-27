@@ -31434,6 +31434,56 @@
   window.addEventListener("load", schedule);
   schedule();
 })();
+(function () {
+  if (window.__asiatechCompanyToSavatV1) return;
+  window.__asiatechCompanyToSavatV1 = true;
+
+  var rafId = 0;
+
+  function renameCompanyToSavat() {
+    var nodes = document.querySelectorAll("header a, header button, nav a, nav button, a, button, li, span");
+    var savatExists = false;
+
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      if (el.children.length > 1) continue;
+      var txt = (el.textContent || "").trim();
+      var rect = el.getBoundingClientRect();
+      if (rect.top < 0 || rect.top > 130 || rect.height === 0) continue;
+      if (txt === "Savat") savatExists = true;
+    }
+
+    for (var j = 0; j < nodes.length; j++) {
+      var item = nodes[j];
+      if (item.children.length > 1) continue;
+      var label = (item.textContent || "").trim();
+      var r = item.getBoundingClientRect();
+      if (r.top < 0 || r.top > 130 || r.height === 0) continue;
+
+      if (label === "Kompaniyam") {
+        if (savatExists && item.parentElement && item.parentElement.tagName === "LI") {
+          item.parentElement.style.display = "none";
+        } else {
+          item.textContent = "Savat";
+          item.title = "Savat";
+        }
+      }
+    }
+  }
+
+  function schedule() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(function () {
+      rafId = 0;
+      renameCompanyToSavat();
+    });
+  }
+
+  document.addEventListener("click", function () { setTimeout(schedule, 120); }, true);
+  window.addEventListener("hashchange", schedule);
+  window.addEventListener("load", schedule);
+  schedule();
+})();
 
   </script>
 </body>
