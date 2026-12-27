@@ -31330,6 +31330,41 @@
   window.addEventListener("load", schedule);
   schedule();
 })();
+(function () {
+  if (window.__asiatechCleanResetV1) return;
+  window.__asiatechCleanResetV1 = true;
+
+  var selectors = [
+    "#at-exact-balance-box",
+    "#at-modal-remain-red",
+    "#at-crm-analytics-bar",
+    "#at-debtor-suite-modal",
+    "#at-clean-pay-box",
+    "#at-fast-pay-modal",
+    "#at-client-row-ledger-modal",
+    "#asiatech-payment-ledger-modal",
+    "#at-prod-edit-modal",
+    ".at-row-kirim-stat",
+    ".at-kirim-badge",
+    ".at-search-only-stat",
+    ".at-pay-date-badge"
+  ];
+
+  selectors.forEach(function (sel) {
+    document.querySelectorAll(sel).forEach(function (el) {
+      el.remove();
+    });
+  });
+
+  [
+    "asiatech_crm_payment_ledger_v1",
+    "asiatech_crm_debt_overrides_v1",
+    "asiatech_crm_base_debt_v1",
+    "asiatech_order_products_map_v1"
+  ].forEach(function (k) {
+    try { localStorage.removeItem(k); } catch (e) {}
+  });
+})();
 
   </script>
 </body>
