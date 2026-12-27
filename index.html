@@ -30854,6 +30854,70 @@
   window.addEventListener("load", scheduleRename);
   scheduleRename();
 })();
+(function () {
+  if (window.__asiatechRenameCrmSectionV2) return;
+  window.__asiatechRenameCrmSectionV2 = true;
+
+  var TARGET_LABEL = "Mijozlar qarzdorligi";
+  var rafId = 0;
+
+  function renameNavAndHeading() {
+    // 1. Yuqori menyudagi "CRM" tugmasini almashtirish
+    var navItems = document.querySelectorAll("a, button, div, span, li");
+    for (var i = 0; i < navItems.length; i++) {
+      var el = navItems[i];
+      if (el.children.length > 1) continue;
+      var txt = String(el.textContent || "").trim();
+      if (txt === "CRM" || txt === "Mijoz qarzdorligi") {
+        var r = el.getBoundingClientRect();
+        if (r.top >= 0 && r.top < 140 && r.height > 18 && r.height < 80) {
+          if (txt !== TARGET_LABEL) el.textContent = TARGET_LABEL;
+          if (!el.dataset.atCrmDebtorBound) {
+            el.dataset.atCrmDebtorBound = "1";
+            el.addEventListener("click", function () {
+              setTimeout(function () {
+                var tabs = document.querySelectorAll("a, button, div, span");
+                for (var j = 0; j < tabs.length; j++) {
+                  if (String(tabs[j].textContent || "").trim() === "Qarzdor mijozlar") {
+                    tabs[j].click();
+                    break;
+                  }
+                }
+              }, 60);
+            }, true);
+          }
+          break;
+        }
+      }
+    }
+
+    // 2. Sahifa ichidagi "CRM — Mijozlar qarzdorligi" sarlavhasini ixchamlashtirish
+    var headings = document.querySelectorAll("h1, h2, h3, div, span");
+    for (var k = 0; k < headings.length; k++) {
+      var h = headings[k];
+      if (h.children.length > 0) continue;
+      var ht = String(h.textContent || "").trim();
+      if (/^CRM\s*[—-]\s*Mijozlar qarzdorligi$/i.test(ht)) {
+        h.textContent = TARGET_LABEL;
+      }
+    }
+  }
+
+  function scheduleRename() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(function () {
+      rafId = 0;
+      renameNavAndHeading();
+    });
+  }
+
+  document.addEventListener("click", function () {
+    setTimeout(scheduleRename, 120);
+  }, true);
+  window.addEventListener("hashchange", scheduleRename);
+  window.addEventListener("load", scheduleRename);
+  scheduleRename();
+})();
 
   </script>
 </body>
