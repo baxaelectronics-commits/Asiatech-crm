@@ -30307,6 +30307,110 @@
   window.addEventListener("load", schedule);
   schedule();
 })();
+(function () {
+  if (window.__asiatechSotuvlarOnlyOrdersV1) return;
+  window.__asiatechSotuvlarOnlyOrdersV1 = true;
+
+  var rafId = 0;
+
+  var DROP_SELECTORS = [
+    "#at-savdo-panel-v2",
+    "#at-savdo-moysklad-suite",
+    "#at-exact-balance-box",
+    "#at-modal-remain-red",
+    "#at-crm-analytics-bar",
+    "#at-debtor-suite-modal",
+    "#at-clean-pay-box",
+    "#at-fast-pay-modal",
+    "#at-client-row-ledger-modal",
+    "#asiatech-payment-ledger-modal",
+    "#at-prod-edit-modal",
+    ".at-row-kirim-stat",
+    ".at-kirim-badge",
+    ".at-search-only-stat",
+    ".at-pay-date-badge"
+  ];
+
+  function isSotuvlarView() {
+    var h = (location.hash || "").toLowerCase();
+    if (h.indexOf("sotuv") !== -1 || h.indexOf("order") !== -1) return true;
+    var txt = document.body ? (document.body.innerText || "") : "";
+    return txt.indexOf("Xaridor buyurtmalari") !== -1;
+  }
+
+  function showOnlyOrders() {
+    DROP_SELECTORS.forEach(function (sel) {
+      document.querySelectorAll(sel).forEach(function (el) {
+        el.remove();
+      });
+    });
+
+    if (!isSotuvlarView()) return;
+
+    // 1. Qo'shimcha ichki tablar va ortiqcha amallarni yashirish
+    var hideTexts = [
+      "Hisob-fakturalar",
+      "Yuk jo'natishlar",
+      "Qaytarishlar",
+      "Foydalilik",
+      "Filtr",
+      "Chop etish"
+    ];
+
+    document.querySelectorAll("a, button, div, span, li").forEach(function (el) {
+      if (el.closest("table") || el.children.length > 2) return;
+      var t = (el.textContent || "").trim();
+      var r = el.getBoundingClientRect();
+      if (r.top < 140 && r.height < 60) return; // Asosiy yuqori menyuga tegmaymiz
+      if (hideTexts.indexOf(t) !== -1) {
+        el.style.display = "none";
+      }
+    });
+
+    // 2. Qidiruv inputini yashirish
+    document.querySelectorAll("input").forEach(function (inp) {
+      var ph = (inp.placeholder || "").toLowerCase();
+      if (ph.indexOf("qidir") !== -1 || ph.indexOf("izoh") !== -1) {
+        inp.style.display = "none";
+      }
+    });
+
+    // 3. Jadval tepasidagi boshqa bannerlarni yashirish, faqat "Xaridor buyurtmalari" va "+ Buyurtma" qolsin
+    var table = document.querySelector("table");
+    if (table && table.parentElement) {
+      var prev = table.previousElementSibling;
+      while (prev) {
+        var txt = (prev.textContent || "").trim();
+        var keep =
+          txt.indexOf("Xaridor buyurtmalari") !== -1 ||
+          txt.indexOf("+ Buyurtma") !== -1 ||
+          txt.indexOf("Jami:") === 0;
+        if (!keep) prev.style.display = "none";
+        prev = prev.previousElementSibling;
+      }
+    }
+  }
+
+  function schedule() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(function () {
+      rafId = 0;
+      showOnlyOrders();
+    });
+  }
+
+  document.addEventListener("click", function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest("a,button,li,div,span") : null;
+    if (btn && (btn.textContent || "").trim() === "Sotuvlar") {
+      setTimeout(schedule, 80);
+      setTimeout(schedule, 250);
+    }
+  }, true);
+
+  window.addEventListener("hashchange", schedule);
+  window.addEventListener("load", schedule);
+  schedule();
+})();
 
   </script>
 </body>
