@@ -31365,6 +31365,272 @@
     try { localStorage.removeItem(k); } catch (e) {}
   });
 })();
+(function () {
+  if (window.__asiatechSavdoMoySkladLayoutV1) return;
+  window.__asiatechSavdoMoySkladLayoutV1 = true;
+
+  var ORDERS_KEY = "asiatech_savdo_orders_v1";
+  var PAY_KEY = "asiatech_crm_payment_ledger_v1";
+  var rafId = 0;
+
+  var SUB_TABS = [
+    "Mijozlar buyurtmalari",
+    "Mijozlarga hisob-fakturalar",
+    "Yuk tashishlar",
+    "Komissarning hisobotlari",
+    "Mijozlarning qaytishi",
+    "Berilgan schyot-fakturalar",
+    "Daromadlilik",
+    "Sotuvdagi mahsulotlar",
+    "Savdo voronkasi",
+    "Ta'lim"
+  ];
+
+  function readJson(key, fb) {
+    try {
+      var raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fb;
+    } catch (e) { return fb; }
+  }
+
+  function writeJson(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+  }
+
+  function toNum(v) {
+    var n = parseFloat(String(v || "").replace(/\s+/g, "").replace(/,/g, ".").replace(/[^\d.-]/g, ""));
+    return isFinite(n) ? Math.max(0, n) : 0;
+  }
+
+  function fmtMoney(n) {
+    return (Number(n) || 0).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  }
+
+  function fmtSum(n) {
+    return String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function esc(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function isSavdoActive() {
+    var active = document.querySelector(".nav-link.active, .tab.active, [aria-selected='true'], .active");
+    var t = active ? (active.textContent || "").trim() : "";
+    if (t === "Savdo" || t === "Sotuvlar") return true;
+    var h = (location.hash || "").toLowerCase();
+    if (h.indexOf("savdo") !== -1 || h.indexOf("order") !== -1) return true;
+    var bodyTxt = document.body ? (document.body.innerText || "") : "";
+    return bodyTxt.indexOf("Mijozlar buyurtmalari") !== -1 || bodyTxt.indexOf("Qarama-qarshi tomon") !== -1;
+  }
+
+  function makeDefaultOrder() {
+    var now = new Date();
+    var p = function (x) { return x < 10 ? "0" + x : "" + x; };
+    return {
+      id: "ORD-" + Date.now(),
+      number: "",
+      date: p(now.getDate()) + "." + p(now.getMonth() + 1) + "." + now.getFullYear() + " " + p(now.getHours()) + ":" + p(now.getMinutes()),
+      status: "To'lanmagan",
+      posted: true,
+      reserve: false,
+      org: "Uzun tumani ASIA TECH",
+      counterparty: "",
+      warehouse: "",
+      agreement: "",
+      shipDate: "",
+      project: "Offic",
+      channel: "",
+      address: "",
+      comment: "",
+      vatIncluded: true,
+      items: []
+    };
+  }
+
+  function renderSavdoSuite() {
+    if (!isSavdoActive()) return;
+    var host = document.getElementById("at-savdo-moysklad-suite");
+    if (host) return;
+
+    var orders = readJson(ORDERS_KEY, []);
+    var current = orders[0] || makeDefaultOrder();
+    var activeTab = "Mijozlar buyurtmalari";
+
+    host = document.createElement("div");
+    host.id = "at-savdo-moysklad-suite";
+    host.style.cssText =
+      "margin:12px 0;background:#fff;border:1px solid #cbd5e1;border-radius:10px;" +
+      "font-family:'Segoe UI',Arial,sans-serif;color:#0f172a;overflow:hidden;";
+
+    function calcTotals() {
+      var qty = 0, sum = 0;
+      (current.items || []).forEach(function (it) {
+        var q = toNum(it.qty) || 1;
+        var pr = toNum(it.price);
+        qty += q;
+        sum += q * pr;
+      });
+      return { qty: qty, sum: sum };
+    }
+
+    function printDoc(title) {
+      var tot = calcTotals();
+      var w = window.open("", "_blank", "width=780,height=780");
+      if (!w) { alert("Brauzerda yangi oynaga ruxsat bering."); return; }
+      var rows = (current.items || []).map(function (it, i) {
+        var q = toNum(it.qty) || 1;
+        var pr = toNum(it.price);
+        return "<tr><td>" + (i + 1) + "</td><td>" + esc(it.name) + "</td><td>" + q + "</td><td>" + fmtMoney(pr) + "</td><td>" + fmtMoney(q * pr) + "</td></tr>";
+      }).join("");
+
+      w.document.open();
+      w.document.write(
+        "<!doctype html><html><head><meta charset='utf-8'><title>" + esc(title) + "</title>" +
+        "<style>body{font-family:Arial;padding:20px;}table{width:100%;border-collapse:collapse;}th,td{border:1px solid #cbd5e1;padding:6px;text-align:left;}</style></head><body>" +
+        "<h3>" + esc(title) + " — " + esc(current.org) + "</h3>" +
+        "<p>Sana: <b>" + esc(current.date) + "</b> | Mijoz: <b>" + esc(current.counterparty || "—") + "</b> | Holat: <b>" + esc(current.status) + "</b></p>" +
+        "<table><thead><tr><th>№</th><th>Nomi</th><th>Miqdori</th><th>Narxi</th><th>Summa</th></tr></thead><tbody>" + rows + "</tbody></table>" +
+        "<p style='text-align:right;font-weight:bold;'>Jami: " + fmtMoney(tot.sum) + " so'm</p>" +
+        "<script>window.print()</script></body></html>"
+      );
+      w.document.close();
+    }
+
+    function draw() {
+      var tot = calcTotals();
+      var pays = readJson(PAY_KEY, []);
+      var paidSum = pays.reduce(function (s, p) { return s + toNum(p.a); }, 0);
+
+      var tabsHtml = SUB_TABS.map(function (t) {
+        var on = t === activeTab;
+        return "<button type='button' data-subtab='" + esc(t) + "' style='padding:9px 12px;border:0;border-bottom:2px solid " +
+          (on ? "#0284c7" : "transparent") + ";background:" + (on ? "#f0f9ff" : "transparent") +
+          ";color:" + (on ? "#0369a1" : "#334155") + ";font-weight:" + (on ? "800" : "600") + ";font-size:12.5px;cursor:pointer;white-space:nowrap;'>" +
+          esc(t) + "</button>";
+      }).join("");
+
+      var itemsHtml = (current.items || []).map(function (it, idx) {
+        var q = toNum(it.qty) || 1;
+        var pr = toNum(it.price);
+        return "<tr style='border-bottom:1px solid #e2e8f0;'>" +
+          "<td style='padding:7px;'>" + (idx + 1) + "</td>" +
+          "<td style='padding:7px;font-weight:700;'>" + esc(it.name) + "</td>" +
+          "<td style='padding:7px;text-align:right;'>" + q + "</td>" +
+          "<td style='padding:7px;text-align:right;'>" + fmtMoney(pr) + "</td>" +
+          "<td style='padding:7px;text-align:right;font-weight:700;'>" + fmtMoney(q * pr) + "</td>" +
+          "<td style='padding:7px;text-align:center;'><button type='button' data-rm='" + idx + "' style='border:0;background:#fee2e2;color:#b91c1c;border-radius:5px;padding:3px 8px;cursor:pointer;'>×</button></td></tr>";
+      }).join("") || "<tr><td colspan='6' style='padding:12px;text-align:center;color:#64748b;'>Pozitsiya qo'shilmagan</td></tr>";
+
+      var bodyHtml = "";
+      if (activeTab === "Mijozlar buyurtmalari") {
+        bodyHtml =
+          "<div style='display:flex;flex-wrap:wrap;gap:6px;padding:10px 14px;background:#f8fafc;border-bottom:1px solid #e2e8f0;'>" +
+          "<button id='sm-save' type='button' style='padding:6px 13px;border:0;border-radius:6px;background:#16a34a;color:#fff;font-weight:700;cursor:pointer;'>Saqlash</button>" +
+          "<button id='sm-close' type='button' style='padding:6px 13px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;cursor:pointer;'>Yopish</button>" +
+          "<button id='sm-doc' type='button' style='padding:6px 13px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;cursor:pointer;'>Hujjat yarating</button>" +
+          "<button id='sm-print' type='button' style='padding:6px 13px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;cursor:pointer;'>Muhr / Chop</button>" +
+          "<span style='margin-left:auto;font-size:12px;padding:6px 10px;border-radius:999px;background:#fff7ed;border:1px solid #fdba74;color:#c2410c;font-weight:700;'>" + esc(current.status) + "</span>" +
+          "</div>" +
+          "<div style='padding:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;'>" +
+          "<label style='font-size:12px;font-weight:700;'>* Tashkilot<input id='sm-org' value='" + esc(current.org) + "' style='width:100%;margin-top:4px;padding:7px;border:1px solid #cbd5e1;border-radius:6px;' /></label>" +
+          "<label style='font-size:12px;font-weight:700;'>* Qarama-qarshi tomon<input id='sm-party' value='" + esc(current.counterparty) + "' placeholder='Mijoz ismi / tel' style='width:100%;margin-top:4px;padding:7px;border:1px solid #cbd5e1;border-radius:6px;' /></label>" +
+          "<label style='font-size:12px;font-weight:700;'>Ombor<input id='sm-wh' value='" + esc(current.warehouse) + "' placeholder='Asosiy ombor' style='width:100%;margin-top:4px;padding:7px;border:1px solid #cbd5e1;border-radius:6px;' /></label>" +
+          "<label style='font-size:12px;font-weight:700;'>Loyiha<input id='sm-proj' value='" + esc(current.project) + "' style='width:100%;margin-top:4px;padding:7px;border:1px solid #cbd5e1;border-radius:6px;' /></label>" +
+          "<label style='font-size:12px;font-weight:700;'>Yetkazib berish manzili<input id='sm-addr' value='" + esc(current.address) + "' style='width:100%;margin-top:4px;padding:7px;border:1px solid #cbd5e1;border-radius:6px;' /></label>" +
+          "<label style='font-size:12px;font-weight:700;'>Izoh<input id='sm-note' value='" + esc(current.comment) + "' style='width:100%;margin-top:4px;padding:7px;border:1px solid #cbd5e1;border-radius:6px;' /></label>" +
+          "</div>" +
+          "<div style='padding:0 14px 14px;'>" +
+          "<div style='display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;'>" +
+          "<input id='sm-iname' placeholder='Tovar nomi (masalan: Hikvision 4MP)' style='flex:2;min-width:180px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;' />" +
+          "<input id='sm-iqty' type='number' min='1' value='1' style='width:80px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;' />" +
+          "<input id='sm-iprice' type='number' min='0' step='1000' placeholder='Narxi' style='width:140px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;' />" +
+          "<button id='sm-add-item' type='button' style='padding:7px 14px;border:0;border-radius:6px;background:#0284c7;color:#fff;font-weight:700;cursor:pointer;'>+ Qo'shish</button>" +
+          "</div>" +
+          "<table style='width:100%;border-collapse:collapse;font-size:12.5px;border:1px solid #e2e8f0;'>" +
+          "<thead><tr style='background:#f1f5f9;'><th style='padding:7px;'>№</th><th style='padding:7px;text-align:left;'>Ism</th><th style='padding:7px;text-align:right;'>Miqdori</th><th style='padding:7px;text-align:right;'>Narxi</th><th style='padding:7px;text-align:right;'>Summa</th><th style='padding:7px;'></th></tr></thead>" +
+          "<tbody>" + itemsHtml + "</tbody></table>" +
+          "<div style='display:flex;justify-content:flex-end;gap:18px;margin-top:10px;font-size:13px;font-weight:800;'>" +
+          "<span>Miqdori: " + tot.qty + "</span>" +
+          "<span>Oraliq natija: " + fmtMoney(tot.sum) + "</span>" +
+          "</div></div>";
+      } else {
+        bodyHtml =
+          "<div style='padding:16px;font-size:13px;'>" +
+          "<b>" + esc(activeTab) + "</b> — Saqlangan buyurtmalar: <b>" + orders.length + "</b> ta • " +
+          "Kirimlar jami: <b style='color:#059669;'>" + esc(fmtSum(paidSum)) + "</b>" +
+          "</div>";
+      }
+
+      host.innerHTML =
+        "<div style='display:flex;overflow-x:auto;border-bottom:1px solid #e2e8f0;background:#fff;'>" + tabsHtml + "</div>" + bodyHtml;
+
+      host.querySelectorAll("[data-subtab]").forEach(function (b) {
+        b.onclick = function () { activeTab = b.getAttribute("data-subtab"); draw(); };
+      });
+
+      var addBtn = host.querySelector("#sm-add-item");
+      if (addBtn) {
+        addBtn.onclick = function () {
+          var nm = (host.querySelector("#sm-iname").value || "").trim();
+          var q = toNum(host.querySelector("#sm-iqty").value) || 1;
+          var pr = toNum(host.querySelector("#sm-iprice").value);
+          if (!nm) return;
+          current.items.push({ name: nm, qty: q, price: pr });
+          draw();
+        };
+      }
+
+      host.querySelectorAll("[data-rm]").forEach(function (b) {
+        b.onclick = function () {
+          current.items.splice(parseInt(b.getAttribute("data-rm"), 10), 1);
+          draw();
+        };
+      });
+
+      var saveBtn = host.querySelector("#sm-save");
+      if (saveBtn) {
+        saveBtn.onclick = function () {
+          current.org = (host.querySelector("#sm-org").value || "Uzun tumani ASIA TECH").trim();
+          current.counterparty = (host.querySelector("#sm-party").value || "").trim();
+          current.warehouse = (host.querySelector("#sm-wh").value || "").trim();
+          current.project = (host.querySelector("#sm-proj").value || "Offic").trim();
+          current.address = (host.querySelector("#sm-addr").value || "").trim();
+          current.comment = (host.querySelector("#sm-note").value || "").trim();
+          orders = [current].concat(orders.filter(function (o) { return o.id !== current.id; }));
+          writeJson(ORDERS_KEY, orders);
+          alert("Buyurtma saqlandi.");
+        };
+      }
+
+      var docBtn = host.querySelector("#sm-doc");
+      if (docBtn) docBtn.onclick = function () { printDoc("Hisob-faktura / Nakladnoy"); };
+      var prBtn = host.querySelector("#sm-print");
+      if (prBtn) prBtn.onclick = function () { printDoc("Mijoz buyurtmasi"); };
+      var clBtn = host.querySelector("#sm-close");
+      if (clBtn) clBtn.onclick = function () { host.remove(); };
+    }
+
+    var anchor = document.querySelector("main, .content, #app, body") || document.body;
+    anchor.prepend(host);
+    draw();
+  }
+
+  function schedule() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(function () {
+      rafId = 0;
+      renderSavdoSuite();
+    });
+  }
+
+  document.addEventListener("click", function () { setTimeout(schedule, 120); }, true);
+  window.addEventListener("hashchange", schedule);
+  window.addEventListener("load", schedule);
+  schedule();
+})();
 
   </script>
 </body>
