@@ -30106,6 +30106,202 @@
   injectSavatPdfButtons();
   setInterval(injectSavatPdfButtons, 1000);
 })();
+    (function () {
+  if (window.__asiatechFastPatchV1) return;
+  window.__asiatechFastPatchV1 = true;
+
+  var PAY_KEY = "asiatech_crm_payment_ledger_v1";
+  var DEBT_KEY = "asiatech_crm_debt_overrides_v1";
+  var PROD_MAP_KEY = "asiatech_order_products_map_v1";
+  var CONTRACT_KEY = "asiatech_debt_contracts_v1";
+  var rafId = 0;
+
+  function readJson(key, fb) {
+    try {
+      var v = localStorage.getItem(key);
+      return v ? JSON.parse(v) : fb;
+    } catch (e) { return fb; }
+  }
+
+  function writeJson(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+  }
+
+  function toNum(v) {
+    var n = parseFloat(String(v || "").replace(/\s+/g, "").replace(/,/g, ".").replace(/[^\d.-]/g, ""));
+    return isFinite(n) ? Math.max(0, Math.round(n)) : 0;
+  }
+
+  function fmtSum(n) {
+    return String(Math.max(0, Math.round(Number(n) || 0))).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function esc(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function nowDate() {
+    var d = new Date(), p = function (x) { return x < 10 ? "0" + x : "" + x; };
+    return p(d.getDate()) + "." + p(d.getMonth() + 1) + "." + d.getFullYear() + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+  }
+
+  function recalcCrmTotals() {
+    var rows = document.querySelectorAll("table tbody tr");
+    if (!rows.length) return;
+    var overrides = readJson(DEBT_KEY, {});
+    var total = 0, matched = 0;
+
+    for (var i = 0; i < rows.length; i++) {
+      var c = rows[i].querySelectorAll("td");
+      if (c.length < 5) continue;
+      var raw = c[4].textContent || "";
+      if (raw.indexOf("so'm") === -1 && raw.indexOf("som") === -1) continue;
+
+      var key = ((c[0].textContent || "").split("Oxirgi:")[0].trim() + "|" + (c[1] ? (c[1].textContent || "").replace(/\D/g, "") : "")).toLowerCase();
+      if (Object.prototype.hasOwnProperty.call(overrides, key)) {
+        var nextTxt = fmtSum(overrides[key]);
+        if (c[4].textContent !== nextTxt) c[4].textContent = nextTxt;
+      }
+      total += toNum(c[4].textContent);
+      matched++;
+
+      if (c.length >= 6 && !c[c.length - 1].dataset.atPayFast) {
+        c[c.length - 1].dataset.atPayFast = "1";
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = "To'lov";
+        btn.style.cssText = "margin-left:5px;padding:4px 8px;border:1px solid #0f172a;border-radius:6px;background:#fff;font-size:11.5px;font-weight:700;cursor:pointer;";
+        (function (k, nameCell, debtCell) {
+          btn.onclick = function (ev) {
+            ev.preventDefault(); ev.stopPropagation();
+            openPayModal(k, (nameCell.textContent || "").split("Oxirgi:")[0].trim(), debtCell);
+          };
+        })(key, c[0], c[4]);
+        c[c.length - 1].appendChild(btn);
+      }
+    }
+
+    if (!matched) return;
+    var sumStr = "Jami qarz: " + fmtSum(total);
+    var labels = document.querySelectorAll("div,span,b,strong,button");
+    for (var j = 0; j < labels.length; j++) {
+      var el = labels[j];
+      if (el.children.length) continue;
+      var t = (el.textContent || "").trim();
+      if (/^Jami qarz(dorlik)?\s*:/i.test(t) && t !== sumStr) el.textContent = sumStr;
+    }
+  }
+
+  function openPayModal(clientKey, clientName, debtCell) {
+    var old = document.getElementById("at-fast-pay-modal");
+    if (old) old.remove();
+    var modal = document.createElement("div");
+    modal.id = "at-fast-pay-modal";
+    modal.style.cssText = "position:fixed;inset:0;z-index:2147483647;background:rgba(2,6,23,.75);display:flex;align-items:center;justify-content:center;padding:14px;font-family:Segoe UI,Arial,sans-serif;";
+
+    function draw() {
+      var cur = toNum(debtCell.textContent);
+      var all = readJson(PAY_KEY, []);
+      var list = all.filter(function (p) { return p.k === clientKey; });
+      var rows = list.map(function (p) {
+        return "<tr><td style='padding:6px;border-bottom:1px solid #e2e8f0;'>" + esc(p.d) + "</td>" +
+          "<td style='padding:6px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#059669;'>" + esc(fmtSum(p.a)) + "</td>" +
+          "<td style='padding:6px;border-bottom:1px solid #e2e8f0;'><button data-del='" + esc(p.id) + "' style='padding:3px 8px;border:0;border-radius:5px;background:#dc2626;color:#fff;cursor:pointer;'>O'chirish</button></td></tr>";
+      }).join("") || "<tr><td colspan='3' style='padding:10px;color:#64748b;text-align:center;'>To'lov yo'q</td></tr>";
+
+      modal.innerHTML = "<div style='background:#fff;width:100%;max-width:520px;border-radius:12px;padding:16px;'>" +
+        "<div style='display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;'>" +
+        "<b>" + esc(clientName) + " — Qoldiq: <span style='color:#dc2626;'>" + esc(fmtSum(cur)) + "</span></b>" +
+        "<button id='fp-x' style='border:1px solid #cbd5e1;border-radius:6px;padding:4px 10px;cursor:pointer;'>Yopish</button></div>" +
+        "<div style='display:flex;gap:8px;margin-bottom:10px;'>" +
+        "<input id='fp-amt' type='number' min='1000' step='1000' placeholder='Summa' style='flex:1;padding:8px;border:1px solid #cbd5e1;border-radius:7px;' />" +
+        "<button id='fp-add' style='padding:8px 14px;border:0;border-radius:7px;background:#059669;color:#fff;font-weight:700;cursor:pointer;'>To'lash</button></div>" +
+        "<table style='width:100%;border-collapse:collapse;font-size:12.5px;'><tbody>" + rows + "</tbody></table></div>";
+
+      modal.querySelector("#fp-x").onclick = function () { modal.remove(); };
+      modal.querySelector("#fp-add").onclick = function () {
+        var amt = toNum(modal.querySelector("#fp-amt").value);
+        if (!amt) return;
+        var pays = readJson(PAY_KEY, []);
+        pays.unshift({ id: "P" + Date.now(), k: clientKey, a: amt, d: nowDate() });
+        writeJson(PAY_KEY, pays);
+        var ov = readJson(DEBT_KEY, {});
+        ov[clientKey] = Math.max(0, cur - amt);
+        writeJson(DEBT_KEY, ov);
+        debtCell.textContent = fmtSum(ov[clientKey]);
+        recalcCrmTotals();
+        draw();
+      };
+      modal.querySelectorAll("[data-del]").forEach(function (b) {
+        b.onclick = function () {
+          var id = b.getAttribute("data-del");
+          var pays = readJson(PAY_KEY, []);
+          var hit = pays.filter(function (x) { return x.id === id; })[0];
+          if (!hit) return;
+          writeJson(PAY_KEY, pays.filter(function (x) { return x.id !== id; }));
+          var ov = readJson(DEBT_KEY, {});
+          ov[clientKey] = cur + toNum(hit.a);
+          writeJson(DEBT_KEY, ov);
+          debtCell.textContent = fmtSum(ov[clientKey]);
+          recalcCrmTotals();
+          draw();
+        };
+      });
+    }
+    document.body.appendChild(modal);
+    draw();
+  }
+
+  function bindSavatPdfOnce() {
+    var tables = document.querySelectorAll("table");
+    var prodMap = readJson(PROD_MAP_KEY, {});
+    for (var i = 0; i < tables.length; i++) {
+      var tbl = tables[i];
+      if ((tbl.textContent || "").indexOf("Olgan mahsuloti") === -1) continue;
+      var card = tbl.parentElement;
+      while (card && card !== document.body && (card.textContent || "").indexOf("Summa:") === -1) card = card.parentElement;
+      if (!card || card === document.body || card.dataset.atSavatFast) continue;
+      card.dataset.atSavatFast = "1";
+
+      var head = card.querySelector("div");
+      var key = (head ? head.textContent || "" : "").replace(/PDF.*/i, "").trim().slice(0, 80);
+      if (prodMap[key]) {
+        var td0 = tbl.querySelector("tbody tr td");
+        if (td0 && /buyurtma.*tovari/i.test(td0.textContent || "")) td0.textContent = prodMap[key];
+      }
+
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = "PDF";
+      btn.style.cssText = "margin-left:8px;padding:4px 10px;border:0;border-radius:6px;background:#0284c7;color:#fff;font-size:12px;font-weight:700;cursor:pointer;";
+      btn.onclick = function (ev) {
+        ev.preventDefault(); ev.stopPropagation();
+        var w = window.open("", "_blank", "width=900,height=900");
+        if (!w) return;
+        w.document.write("<!doctype html><html><head><meta charset='utf-8'><title>Nakladnoy</title></head><body style='font-family:Arial;padding:20px;'><h3>" + esc(key) + "</h3>" + tbl.outerHTML + "<script>window.print()</script></body></html>");
+        w.document.close();
+      };
+      if (head) head.appendChild(btn);
+    }
+  }
+
+  function scheduleSync() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(function () {
+      rafId = 0;
+      recalcCrmTotals();
+      bindSavatPdfOnce();
+    });
+  }
+
+  document.addEventListener("click", function () { setTimeout(scheduleSync, 150); }, true);
+  window.addEventListener("hashchange", scheduleSync);
+  window.addEventListener("load", scheduleSync);
+  scheduleSync();
+})();
+
   </script>
 </body>
 </html>
