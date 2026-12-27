@@ -30726,6 +30726,405 @@
   injectButtons();
   setInterval(injectButtons, 1000);
 })();
+(function () {
+  if (window.__asiatechSavatExactProductsV3) return;
+  window.__asiatechSavatExactProductsV3 = true;
+
+  var MAP_KEY = "asiatech_order_products_map_v1";
+  var pendingDraftItems = [];
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function cleanText(el) {
+    return el ? String(el.textContent || "").replace(/\s+/g, " ").trim() : "";
+  }
+
+  function fmtNumSum(n) {
+    var num = parseFloat(String(n || 0).replace(/\s+/g, "").replace(/,/g, ".").replace(/[^\d.-]/g, ""));
+    if (!isFinite(num)) return "0 so'm";
+    return String(Math.round(num)).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function loadProductMap() {
+    try {
+      var obj = JSON.parse(localStorage.getItem(MAP_KEY) || "{}");
+      return obj && typeof obj === "object" ? obj : {};
+    } catch (e) { return {}; }
+  }
+
+  function saveProductMap(map) {
+    try { localStorage.setItem(MAP_KEY, JSON.stringify(map || {})); } catch (e) {}
+  }
+
+  function makeCardKey(clientLine) {
+    return String(clientLine || "")
+      .toLowerCase()
+      .replace(/pdf\s*nakladnoy/gi, "")
+      .replace(/\+\s*tovar\s*yozish/gi, "")
+      .replace(/summa:.*$/i, "")
+      .replace(/[^a-z0-9а-яёўқғҳ]+/gi, "_")
+      .replace(/^_+|_+$/g, "");
+  }
+
+  function parseSumFromText(txt) {
+    var m = String(txt || "").match(/([\d\s\u00a0]+(?:[.,]\d+)?)\s*so['’`]?m/i);
+    return m ? m[1].replace(/\u00a0/g, " ").trim() + " so'm" : "0 so'm";
+  }
+
+  function isPlaceholder(name) {
+    var s = String(name || "").trim().toLowerCase();
+    return (
+      !s ||
+      s === "olgan mahsuloti" ||
+      /^buyurtma\s*(№|no\.?)?\s*[—-]?\s*tovari?$/i.test(s)
+    );
+  }
+
+  // "+ Buyurtma qo'shish" modalidagi kiritilgan mahsulot/tovar nomini ushlab olish
+  function watchOrderFormInputs() {
+    document.addEventListener("input", function (ev) {
+      var t = ev.target;
+      if (!t || (t.tagName !== "INPUT" && t.tagName !== "SELECT" && t.tagName !== "TEXTAREA")) return;
+      var modal = t.closest("[role='dialog'], .modal, [id*='modal'], [class*='modal']");
+      if (!modal) return;
+      var mTxt = (modal.textContent || "").toLowerCase();
+      if (mTxt.indexOf("buyurtma") === -1) return;
+
+      var inputs = modal.querySelectorAll("input, select, textarea");
+      var foundName = "";
+      var foundQty = "1 dona";
+      var foundPrice = "";
+
+      for (var i = 0; i < inputs.length; i++) {
+        var inp = inputs[i];
+        var ph = ((inp.placeholder || "") + " " + (inp.name || "") + " " + (inp.id || "")).toLowerCase();
+        var val = inp.tagName === "SELECT"
+          ? (inp.options[inp.selectedIndex] ? inp.options[inp.selectedIndex].text : "")
+          : String(inp.value || "").trim();
+        if (!val) continue;
+
+        if (/mahsulot|tovar|product|goods|nomi|izoh|comment/i.test(ph) && !/mijoz|client|customer/i.test(ph)) {
+          foundName = val;
+        } else if (/miqdor|soni|qty|count/i.test(ph)) {
+          foundQty = val + (/dona|kg|metr|komplekt/i.test(val) ? "" : " dona");
+        } else if (/narx|summa|price/i.test(ph)) {
+          foundPrice = fmtNumSum(val);
+        }
+      }
+
+      if (foundName && !isPlaceholder(foundName)) {
+        pendingDraftItems = [{
+          name: foundName,
+          qty: foundQty,
+          price: foundPrice || "0 so'm",
+          total: foundPrice || "0 so'm"
+        }];
+      }
+    }, true);
+  }
+
+  function extractCardData(card) {
+    var allTxt = cleanText(card);
+    var header = card.querySelector("div");
+    var clientLine = cleanText(header)
+      .replace(/PDF\s*Nakladnoy/gi, "")
+      .replace(/\+\s*Tovar\s*yozish/gi, "")
+      .replace(/Summa:.*$/i, "")
+      .trim();
+
+    var sumPart = (allTxt.match(/Summa:\s*[^|]+/i) || [""])[0];
+    var paidPart = (allTxt.match(/To['’`]?langan:\s*[^|]+/i) || [""])[0];
+    var sumText = parseSumFromText(sumPart);
+    var paidText = parseSumFromText(paidPart);
+
+    var key = makeCardKey(clientLine);
+    var map = loadProductMap();
+    var items = [];
+
+    // 1. Avval saqlangan aniq mahsulotlar ro'yxatini tekshirish
+    if (Array.isArray(map[key]) && map[key].length) {
+      items = map[key];
+    } else if (pendingDraftItems.length) {
+      // Yangi qo'shilgan buyurtma bo'lsa, kiritilgan mahsulotni shu mijoz+vaqtga bog'lash
+      map[key] = pendingDraftItems.map(function (it) {
+        return {
+          name: it.name,
+          qty: it.qty || "1 dona",
+          price: it.price !== "0 so'm" ? it.price : sumText,
+          total: it.total !== "0 so'm" ? it.total : sumText
+        };
+      });
+      saveProductMap(map);
+      items = map[key];
+      pendingDraftItems = [];
+    } else {
+      // 2. Jadvaldan haqiqiy nomni o'qish
+      var rows = card.querySelectorAll("table tbody tr, table tr");
+      for (var i = 0; i < rows.length; i++) {
+        var cells = rows[i].querySelectorAll("td");
+        if (cells.length >= 2) {
+          var n = cleanText(cells[0]);
+          if (isPlaceholder(n)) continue;
+          items.push({
+            name: n,
+            qty: cleanText(cells[1]) || "1 dona",
+            price: cleanText(cells[2]) || sumText,
+            total: cleanText(cells[3]) || cleanText(cells[2]) || sumText
+          });
+        }
+      }
+    }
+
+    return {
+      key: key,
+      clientLine: clientLine || "Mijoz buyurtmasi",
+      sumText: sumText,
+      paidText: paidText,
+      items: items
+    };
+  }
+
+  function applySavedProductToCardDom(card, items) {
+    if (!items || !items.length) return;
+    var rows = card.querySelectorAll("table tbody tr, table tr");
+    for (var i = 0; i < rows.length; i++) {
+      var cells = rows[i].querySelectorAll("td");
+      if (cells.length >= 2) {
+        var cur = cleanText(cells[0]);
+        if (isPlaceholder(cur)) {
+          cells[0].innerHTML = "<b style='color:#0f172a;'>" + esc(items.map(function (x) { return x.name; }).join(", ")) + "</b>";
+          if (cells[1] && items[0].qty) cells[1].textContent = items[0].qty;
+        }
+      }
+    }
+  }
+
+  function openProductEditorModal(info, cardEl, autoOpenPdf) {
+    var old = document.getElementById("at-prod-edit-modal");
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+
+    var existing = (info.items && info.items.length) ? info.items : [{ name: "", qty: "1 dona", price: info.sumText, total: info.sumText }];
+    var modal = document.createElement("div");
+    modal.id = "at-prod-edit-modal";
+    modal.style.cssText =
+      "position:fixed;inset:0;z-index:2147483647;background:rgba(2,6,23,0.78);" +
+      "display:flex;align-items:center;justify-content:center;padding:16px;font-family:'Segoe UI',Arial,sans-serif;";
+
+    var rowsHtml = existing.map(function (it) {
+      return (
+        "<div class='at-pe-row' style='display:grid;grid-template-columns:1fr 110px 130px 34px;gap:8px;margin-bottom:8px;'>" +
+        "<input type='text' class='at-pe-name' value='" + esc(it.name) + "' placeholder='Mahsulot nomi (masalan: Hikvision 4MP kamera)' style='padding:8px 10px;border:1px solid #cbd5e1;border-radius:7px;font-size:13px;' />" +
+        "<input type='text' class='at-pe-qty' value='" + esc(it.qty || "1 dona") + "' placeholder='Miqdori' style='padding:8px 10px;border:1px solid #cbd5e1;border-radius:7px;font-size:13px;' />" +
+        "<input type='text' class='at-pe-price' value='" + esc(it.price || info.sumText) + "' placeholder='Narxi' style='padding:8px 10px;border:1px solid #cbd5e1;border-radius:7px;font-size:13px;' />" +
+        "<button type='button' class='at-pe-del' style='border:0;border-radius:7px;background:#fee2e2;color:#dc2626;font-weight:800;cursor:pointer;'>×</button>" +
+        "</div>"
+      );
+    }).join("");
+
+    modal.innerHTML =
+      "<div style='background:#fff;color:#0f172a;width:100%;max-width:660px;border-radius:14px;padding:18px;box-shadow:0 20px 50px rgba(0,0,0,0.4);'>" +
+      "<div style='font-size:16px;font-weight:800;margin-bottom:4px;'>Mijoz olgan mahsulotlarni kiritish</div>" +
+      "<div style='font-size:12px;color:#475569;margin-bottom:12px;'>" + esc(info.clientLine) + " (" + esc(info.sumText) + ")</div>" +
+      "<div id='at-pe-list'>" + rowsHtml + "</div>" +
+      "<button type='button' id='at-pe-add-row' style='padding:6px 12px;border:1px dashed #0284c7;border-radius:7px;background:#f0f9ff;color:#0369a1;font-weight:700;font-size:12px;cursor:pointer;margin-bottom:14px;'>+ Yana mahsulot qo'shish</button>" +
+      "<div style='display:flex;justify-content:flex-end;gap:8px;'>" +
+      "<button type='button' id='at-pe-cancel' style='padding:8px 14px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;font-weight:700;cursor:pointer;'>Bekor qilish</button>" +
+      "<button type='button' id='at-pe-save' style='padding:8px 18px;border:0;border-radius:8px;background:#059669;color:#fff;font-weight:800;cursor:pointer;'>Saqlash va PDF chiqarish</button>" +
+      "</div></div>";
+
+    document.body.appendChild(modal);
+
+    document.getElementById("at-pe-add-row").onclick = function () {
+      var div = document.createElement("div");
+      div.className = "at-pe-row";
+      div.style.cssText = "display:grid;grid-template-columns:1fr 110px 130px 34px;gap:8px;margin-bottom:8px;";
+      div.innerHTML =
+        "<input type='text' class='at-pe-name' placeholder='Mahsulot nomi' style='padding:8px 10px;border:1px solid #cbd5e1;border-radius:7px;font-size:13px;' />" +
+        "<input type='text' class='at-pe-qty' value='1 dona' placeholder='Miqdori' style='padding:8px 10px;border:1px solid #cbd5e1;border-radius:7px;font-size:13px;' />" +
+        "<input type='text' class='at-pe-price' value='0 so&#39;m' placeholder='Narxi' style='padding:8px 10px;border:1px solid #cbd5e1;border-radius:7px;font-size:13px;' />" +
+        "<button type='button' class='at-pe-del' style='border:0;border-radius:7px;background:#fee2e2;color:#dc2626;font-weight:800;cursor:pointer;'>×</button>";
+      document.getElementById("at-pe-list").appendChild(div);
+    };
+
+    document.getElementById("at-pe-list").onclick = function (ev) {
+      if (ev.target && ev.target.classList.contains("at-pe-del")) {
+        var rows = document.querySelectorAll("#at-pe-list .at-pe-row");
+        if (rows.length > 1) ev.target.parentNode.remove();
+      }
+    };
+
+    document.getElementById("at-pe-cancel").onclick = function () { modal.remove(); };
+    document.getElementById("at-pe-save").onclick = function () {
+      var rowEls = document.querySelectorAll("#at-pe-list .at-pe-row");
+      var saved = [];
+      for (var i = 0; i < rowEls.length; i++) {
+        var nm = String(rowEls[i].querySelector(".at-pe-name").value || "").trim();
+        if (!nm) continue;
+        var qt = String(rowEls[i].querySelector(".at-pe-qty").value || "1 dona").trim();
+        var pr = String(rowEls[i].querySelector(".at-pe-price").value || info.sumText).trim();
+        var qNum = parseFloat(qt) || 1;
+        var pNum = parseFloat(pr.replace(/\s+/g, "").replace(/[^\d.]/g, "")) || 0;
+        var tot = pNum > 0 ? fmtNumSum(qNum * pNum) : pr;
+        saved.push({ name: nm, qty: qt, price: pr, total: tot });
+      }
+      if (!saved.length) {
+        alert("Kamida bitta mahsulot nomini kiriting.");
+        return;
+      }
+      var map = loadProductMap();
+      map[info.key] = saved;
+      saveProductMap(map);
+      info.items = saved;
+      if (cardEl) applySavedProductToCardDom(cardEl, saved);
+      modal.remove();
+      if (autoOpenPdf) openPdfDoc(info);
+    };
+  }
+
+  function openPdfDoc(info) {
+    var w = window.open("", "_blank", "width=960,height=980");
+    if (!w) { alert("Brauzerda yangi oynaga ruxsat bering."); return; }
+
+    var now = new Date();
+    var stamp =
+      String(now.getDate()).padStart(2, "0") + "." +
+      String(now.getMonth() + 1).padStart(2, "0") + "." +
+      now.getFullYear() + " " +
+      String(now.getHours()).padStart(2, "0") + ":" +
+      String(now.getMinutes()).padStart(2, "0");
+
+    var rowsHtml = (info.items || []).map(function (it, i) {
+      return (
+        "<tr>" +
+        "<td style='padding:7px 8px;border:1px solid #cbd5e1;text-align:center;'>" + (i + 1) + "</td>" +
+        "<td style='padding:7px 8px;border:1px solid #cbd5e1;font-weight:700;'>" + esc(it.name) + "</td>" +
+        "<td style='padding:7px 8px;border:1px solid #cbd5e1;text-align:center;'>" + esc(it.qty) + "</td>" +
+        "<td style='padding:7px 8px;border:1px solid #cbd5e1;text-align:right;'>" + esc(it.price) + "</td>" +
+        "<td style='padding:7px 8px;border:1px solid #cbd5e1;text-align:right;font-weight:700;'>" + esc(it.total) + "</td>" +
+        "</tr>"
+      );
+    }).join("");
+
+    w.document.open();
+    w.document.write(
+      "<!DOCTYPE html><html><head><meta charset='utf-8'><title>Nakladnoy — " + esc(info.clientLine) + "</title>" +
+      "<style>@page{size:A4;margin:12mm;}body{font-family:'Segoe UI',Arial,sans-serif;padding:18px;color:#0f172a;background:#fff;}@media print{.no-print{display:none !important;}body{padding:0;}}</style></head><body>" +
+      "<div class='no-print' style='display:flex;justify-content:space-between;align-items:center;background:#0f172a;color:#fff;padding:10px 16px;border-radius:8px;margin-bottom:14px;'>" +
+      "<span><b>MIJOZ BUYURTMASI (NAKLADNOY)</b></span>" +
+      "<button onclick='window.print()' style='padding:8px 18px;background:#10b981;color:#0f172a;border:0;border-radius:6px;font-weight:800;cursor:pointer;'>PDF saqlash / Chop etish</button>" +
+      "</div>" +
+      "<div style='border:2px solid #0f172a;border-radius:10px;padding:20px;'>" +
+      "<div style='text-align:center;border-bottom:2px solid #0f172a;padding-bottom:10px;margin-bottom:14px;'>" +
+      "<div style='font-size:12px;font-weight:700;color:#475569;letter-spacing:1px;'>ASIAELECTRONICS TECHNOLOGY COMPANY</div>" +
+      "<h2 style='margin:4px 0;font-size:19px;'>MIJOZGA SOTILGAN MAHSULOTLAR NAKLADNOYI</h2>" +
+      "<div style='font-size:12px;color:#334155;'>Uzun tumani, Avtovokzal ro'parasi | Chop etilgan: <b>" + esc(stamp) + "</b></div>" +
+      "</div>" +
+      "<div style='display:flex;justify-content:space-between;align-items:center;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;margin-bottom:12px;flex-wrap:wrap;gap:8px;'>" +
+      "<div style='font-size:14px;font-weight:800;'>Mijoz va vaqt: " + esc(info.clientLine) + "</div>" +
+      "<div style='font-size:13px;'>Summa: <b style='color:#dc2626;'>" + esc(info.sumText) + "</b> &nbsp;|&nbsp; To'langan: <b style='color:#059669;'>" + esc(info.paidText) + "</b></div>" +
+      "</div>" +
+      "<table style='width:100%;border-collapse:collapse;font-size:13px;'>" +
+      "<thead><tr style='background:#f1f5f9;'>" +
+      "<th style='padding:7px 8px;border:1px solid #cbd5e1;width:36px;'>№</th>" +
+      "<th style='padding:7px 8px;border:1px solid #cbd5e1;text-align:left;'>Olgan mahsuloti</th>" +
+      "<th style='padding:7px 8px;border:1px solid #cbd5e1;width:95px;'>Miqdori</th>" +
+      "<th style='padding:7px 8px;border:1px solid #cbd5e1;width:120px;text-align:right;'>Narxi</th>" +
+      "<th style='padding:7px 8px;border:1px solid #cbd5e1;width:130px;text-align:right;'>Jami</th>" +
+      "</tr></thead><tbody>" + rowsHtml + "</tbody></table>" +
+      "<div style='display:flex;justify-content:space-between;margin-top:28px;font-size:12.5px;'>" +
+      "<div style='border-top:1px solid #0f172a;padding-top:6px;width:44%;'>Berdi: HIMOYDINOV BAHODIR (+998777772268)</div>" +
+      "<div style='border-top:1px solid #0f172a;padding-top:6px;width:44%;text-align:right;'>Oldi (Mijoz imzosi): _______________</div>" +
+      "</div></div></body></html>"
+    );
+    w.document.close();
+    w.focus();
+  }
+
+  function enhanceSavatCards() {
+    var bodyTxt = document.body ? document.body.textContent || "" : "";
+    if (bodyTxt.indexOf("Mijozlar buyurtmalari") === -1) return;
+
+    var tables = document.querySelectorAll("table");
+    for (var i = 0; i < tables.length; i++) {
+      var tbl = tables[i];
+      if ((tbl.textContent || "").indexOf("Olgan mahsuloti") === -1) continue;
+
+      var card = tbl.parentElement;
+      while (card && card !== document.body && (card.textContent || "").indexOf("Summa:") === -1) {
+        card = card.parentElement;
+      }
+      if (!card || card === document.body) continue;
+
+      // Avvalgi dublikat "PDF Nakladnoy" tugmalarini tozalash
+      var oldBtns = card.querySelectorAll("button");
+      for (var b = 0; b < oldBtns.length; b++) {
+        if ((oldBtns[b].textContent || "").trim() === "PDF Nakladnoy" && !oldBtns[b].dataset.atCleanBtn) {
+          oldBtns[b].remove();
+        }
+      }
+
+      var info = extractCardData(card);
+      applySavedProductToCardDom(card, info.items);
+
+      if (card.dataset.atExactBound === "1") continue;
+      card.dataset.atExactBound = "1";
+
+      var wrap = document.createElement("span");
+      wrap.style.cssText = "display:inline-flex;gap:6px;margin-left:10px;vertical-align:middle;";
+
+      var editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.dataset.atCleanBtn = "1";
+      editBtn.textContent = "+ Tovar yozish";
+      editBtn.style.cssText =
+        "padding:5px 10px;border:1px solid #0284c7;border-radius:6px;" +
+        "background:#f0f9ff;color:#0369a1;font-size:12px;font-weight:700;cursor:pointer;";
+
+      var pdfBtn = document.createElement("button");
+      pdfBtn.type = "button";
+      pdfBtn.dataset.atCleanBtn = "1";
+      pdfBtn.textContent = "PDF Nakladnoy";
+      pdfBtn.style.cssText =
+        "padding:5px 12px;border:0;border-radius:6px;" +
+        "background:#0284c7;color:#fff;font-size:12px;font-weight:700;cursor:pointer;";
+
+      (function (targetCard) {
+        editBtn.onclick = function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          openProductEditorModal(extractCardData(targetCard), targetCard, false);
+        };
+        pdfBtn.onclick = function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          var curInfo = extractCardData(targetCard);
+          if (curInfo.items && curInfo.items.length) {
+            openPdfDoc(curInfo);
+          } else {
+            openProductEditorModal(curInfo, targetCard, true);
+          }
+        };
+      })(card);
+
+      wrap.appendChild(editBtn);
+      wrap.appendChild(pdfBtn);
+
+      var topBar = card.querySelector("div");
+      if (topBar) topBar.appendChild(wrap);
+      else card.insertBefore(wrap, card.firstChild);
+    }
+  }
+
+  watchOrderFormInputs();
+  enhanceSavatCards();
+  setInterval(enhanceSavatCards, 900);
+})();
 
   </script>
 </body>
