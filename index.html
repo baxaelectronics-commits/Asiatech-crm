@@ -30726,6 +30726,70 @@
   document.addEventListener("click", function () { setTimeout(schedule, 120); }, true);
   window.addEventListener("load", schedule);
 })();
+(function () {
+  if (window.__asiatechRenameCrmToDebtorV1) return;
+  window.__asiatechRenameCrmToDebtorV1 = true;
+
+  var LABEL = "Mijoz qarzdorligi";
+  var rafId = 0;
+
+  function findCrmNavButton() {
+    var nodes = document.querySelectorAll("a, button, div, span, li");
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      if (el.children.length > 1) continue;
+      var txt = String(el.textContent || "").trim();
+      if (txt === "CRM" || txt === LABEL) {
+        var rect = el.getBoundingClientRect();
+        if (rect.top >= 0 && rect.top < 140 && rect.height > 18 && rect.height < 80) {
+          return el;
+        }
+      }
+    }
+    return null;
+  }
+
+  function applyCrmLabel() {
+    var btn = findCrmNavButton();
+    if (!btn) return;
+
+    if (String(btn.textContent || "").trim() !== LABEL) {
+      btn.textContent = LABEL;
+    }
+    btn.title = "Mijozlar qarzdorligi bo'limi";
+
+    if (!btn.dataset.atDebtorNavBound) {
+      btn.dataset.atDebtorNavBound = "1";
+      btn.addEventListener("click", function () {
+        setTimeout(function () {
+          var subTabs = document.querySelectorAll("a, button, div, span");
+          for (var i = 0; i < subTabs.length; i++) {
+            var t = String(subTabs[i].textContent || "").trim();
+            if (t === "Qarzdor mijozlar" && typeof subTabs[i].click === "function") {
+              subTabs[i].click();
+              break;
+            }
+          }
+        }, 60);
+      }, true);
+    }
+  }
+
+  function schedule() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(function () {
+      rafId = 0;
+      applyCrmLabel();
+    });
+  }
+
+  document.addEventListener("click", function () {
+    setTimeout(schedule, 120);
+  }, true);
+  window.addEventListener("hashchange", schedule);
+  window.addEventListener("load", schedule);
+  schedule();
+})();
 
   </script>
 </body>
