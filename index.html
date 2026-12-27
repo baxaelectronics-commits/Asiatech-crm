@@ -28870,6 +28870,507 @@
   wireTopMenuTriggers();
   setInterval(wireTopMenuTriggers, 1500);
 })();
+(function () {
+  if (window.__asiatechQarzPdfSystemV5) return;
+  window.__asiatechQarzPdfSystemV5 = true;
+
+  var STORAGE_KEY = "asiatech_debt_contracts_v1";
+  var MODAL_ID = "asiatech-qarz-pdf-modal";
+  var faceData = "";
+  var faceSig = [];
+  var extraClauses = [];
+
+  var BASE_CLAUSES = [
+    "Shartnoma predmeti: Qarz beruvchi (Asiaelectronics Technology Company / Himoydinov Bahodir, tel: +998777772268, Surxondaryo viloyati, Uzun tumani) tomonidan Qarz oluvchiga ko'rsatilgan summa yoki tovar qiymati bo'yicha qarz rasmiylashtirildi.",
+    "Qaytarish muddati va tartibi: Qarz oluvchi ushbu shartnomada belgilangan sanaga qadar qarz summasini to'liq va o'z vaqtida qaytarish majburiyatini o'z zimmasiga oladi.",
+    "Tomonlarning javobgarligi: Qarz belgilangan muddatda qaytarilmagan taqdirda, Qarz beruvchi qoldiq summani O'zbekiston Respublikasi Fuqarolik kodeksi va amaldagi qonunchilik tartibida undirish huquqiga ega.",
+    "Shaxsni tasdiqlash (Face ID va Pasport): Qarz oluvchining pasport seriya/raqami hamda shartnoma tuzish vaqtida olingan Face ID fotosurati shartnomaning ajralmas yuridik ilovasi hisoblanadi.",
+    "Nizolarni hal etish: Ushbu shartnoma yuzasidan kelib chiqadigan nizolar o'zaro kelishuv yo'li bilan, kelishuvga erishilmasa sud tartibida ko'rib chiqiladi."
+  ];
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function normPassport(v) {
+    return String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  }
+
+  function toNum(v) {
+    var n = parseFloat(String(v || "").replace(/\s+/g, "").replace(/,/g, ".").replace(/[^\d.-]/g, ""));
+    return isFinite(n) ? n : 0;
+  }
+
+  function fmtSum(n) {
+    return String(Math.round(toNum(n))).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function pad2(n) { return n < 10 ? "0" + n : String(n); }
+
+  function nowText() {
+    var d = new Date();
+    return pad2(d.getDate()) + "." + pad2(d.getMonth() + 1) + "." + d.getFullYear() + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+  }
+
+  function todayIso() {
+    var d = new Date();
+    return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+  }
+
+  function loadList() {
+    try {
+      var arr = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) { return []; }
+  }
+
+  function saveList(arr) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(arr || []));
+      return true;
+    } catch (e) {
+      alert("Xotira to'lgan. Face ID rasmni kichikroq tanlang.");
+      return false;
+    }
+  }
+
+  function cleanupOldModals() {
+    ["at-left-contract-tab", "at-left-contract-drawer", "asiatech-contracts-only-view", "asiatech-contract-modal", "asiatech-contract-strict-modal", "at-qarz-shartnoma-modal", "at-modern-contract-dash"].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el && el.parentNode) el.parentNode.removeChild(el);
+    });
+    document.body.classList.remove("at-contracts-mode");
+  }
+
+  function computeFaceSignature(src, cb) {
+    var img = new Image();
+    img.onload = function () {
+      var c = document.createElement("canvas");
+      c.width = 32;
+      c.height = 32;
+      var ctx = c.getContext("2d");
+      ctx.drawImage(img, 0, 0, 32, 32);
+      var data = ctx.getImageData(0, 0, 32, 32).data;
+      var sig = [];
+      for (var i = 0; i < data.length; i += 4) {
+        sig.push(Math.round(data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114));
+      }
+      var thumb = document.createElement("canvas");
+      thumb.width = 240;
+      thumb.height = 240;
+      thumb.getContext("2d").drawImage(img, 0, 0, 240, 240);
+      cb(thumb.toDataURL("image/jpeg", 0.7), sig);
+    };
+    img.onerror = function () { cb(src, []); };
+    img.src = src;
+  }
+
+  function faceSimilarity(sigA, sigB) {
+    if (!Array.isArray(sigA) || !Array.isArray(sigB) || sigA.length !== sigB.length || !sigA.length) return 0;
+    var diff = 0;
+    for (var i = 0; i < sigA.length; i++) diff += Math.abs(sigA[i] - sigB[i]);
+    return Math.max(0, 1 - (diff / sigA.length) / 255);
+  }
+
+  function findDuplicateFace(sig, list) {
+    if (!sig || !sig.length) return null;
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      if (!item || !item.faceSig || !item.faceSig.length) continue;
+      var sim = faceSimilarity(sig, item.faceSig);
+      if (sim >= 0.88) return { contract: item, similarity: Math.round(sim * 100) };
+    }
+    return null;
+  }
+
+  function startCamera(cb) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      alert("Kamera topilmadi. Rasm yuklash tugmasidan foydalaning.");
+      return;
+    }
+    var box = document.createElement("div");
+    box.style.cssText = "position:fixed;inset:0;background:rgba(2,6,23,0.92);display:flex;align-items:center;justify-content:center;z-index:2147483647;padding:16px;";
+    box.innerHTML =
+      "<div style='background:#0f172a;color:#fff;padding:16px;border-radius:14px;border:1px solid #334155;max-width:400px;width:100%;text-align:center;'>" +
+      "<div style='font-weight:800;margin-bottom:10px;'>Mijoz Face ID Kamera</div>" +
+      "<video id='aqp-vid' autoplay playsinline style='width:100%;border-radius:10px;background:#000;'></video>" +
+      "<div style='display:flex;gap:10px;justify-content:center;margin-top:12px;'>" +
+      "<button type='button' id='aqp-snap' style='padding:9px 18px;background:#10b981;color:#0f172a;border:0;border-radius:8px;font-weight:800;cursor:pointer;'>Rasmga olish</button>" +
+      "<button type='button' id='aqp-stop' style='padding:9px 16px;background:#334155;color:#fff;border:0;border-radius:8px;font-weight:700;cursor:pointer;'>Yopish</button>" +
+      "</div></div>";
+    document.body.appendChild(box);
+
+    var vid = document.getElementById("aqp-vid");
+    var stream = null;
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false })
+      .then(function (s) { stream = s; vid.srcObject = s; })
+      .catch(function () { alert("Kameraga ruxsat berilmadi."); closeCam(); });
+
+    function closeCam() {
+      if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+      if (box.parentNode) box.parentNode.removeChild(box);
+    }
+
+    document.getElementById("aqp-snap").onclick = function () {
+      var c = document.createElement("canvas");
+      c.width = 240;
+      c.height = 240;
+      c.getContext("2d").drawImage(vid, 0, 0, 240, 240);
+      var raw = c.toDataURL("image/jpeg", 0.8);
+      closeCam();
+      computeFaceSignature(raw, cb);
+    };
+    document.getElementById("aqp-stop").onclick = closeCam;
+  }
+
+  function generateQarzContractPdf(rec) {
+    var w = window.open("", "_blank", "width=940,height=980");
+    if (!w) { alert("Brauzerda yangi oynaga ruxsat bering (Pop-up bloklangan)."); return; }
+
+    var faceHtml = rec.faceDataUrl
+      ? "<img src='" + rec.faceDataUrl + "' style='width:145px;height:145px;object-fit:cover;border:2px solid #0f172a;border-radius:10px;' />"
+      : "<div style='width:145px;height:145px;border:1px dashed #64748b;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:11px;color:#64748b;'>Face ID yo'q</div>";
+
+    var clauses = (Array.isArray(rec.clauses) && rec.clauses.length ? rec.clauses : BASE_CLAUSES)
+      .map(function (cl, i) {
+        var clean = String(cl || "").replace(/^\d+(-modda)?\.?\s*/i, "");
+        return "<p style='margin:0 0 8px 0;font-size:13px;line-height:1.6;text-align:justify;'><b>" + (i + 1) + "-modda.</b> " + esc(clean) + "</p>";
+      }).join("");
+
+    w.document.open();
+    w.document.write(
+      "<!DOCTYPE html><html><head><meta charset='utf-8'><title>Qarz oldi-berdi shartnomasi " + esc(rec.docNo) + "</title>" +
+      "<style>" +
+      "@page{size:A4;margin:14mm;}" +
+      "body{font-family:'Segoe UI',Arial,sans-serif;padding:18px;color:#0f172a;background:#fff;}" +
+      "@media print{.no-print{display:none !important;}body{padding:0;}}" +
+      "</style></head><body>" +
+      "<div class='no-print' style='display:flex;justify-content:space-between;align-items:center;background:#0f172a;color:#fff;padding:10px 16px;border-radius:8px;margin-bottom:14px;'>" +
+      "<span><b>QARZ OLDI-BERDI SHARTNOMASI (PDF)</b> — № " + esc(rec.docNo) + "</span>" +
+      "<button onclick='window.print()' style='padding:8px 18px;background:#10b981;color:#0f172a;border:0;border-radius:6px;font-weight:800;cursor:pointer;'>PDF saqlash / Chop etish</button>" +
+      "</div>" +
+      "<div style='border:2px solid #0f172a;border-radius:10px;padding:24px;'>" +
+      "<div style='text-align:center;border-bottom:2px solid #0f172a;padding-bottom:12px;margin-bottom:16px;'>" +
+      "<div style='font-size:12px;font-weight:700;color:#475569;letter-spacing:1px;'>ASIAELECTRONICS TECHNOLOGY COMPANY</div>" +
+      "<h2 style='margin:4px 0;font-size:20px;letter-spacing:.4px;'>QARZ OLDI-BERDI SHARTNOMASI № " + esc(rec.docNo) + "</h2>" +
+      "<div style='font-size:12.5px;color:#334155;'>Uzun tumani, Surxondaryo viloyati &nbsp;|&nbsp; Tuzilgan sana: <b>" + esc(rec.createdAt) + "</b></div>" +
+      "</div>" +
+      "<div style='display:flex;justify-content:space-between;gap:18px;margin-bottom:16px;align-items:flex-start;'>" +
+      "<table style='flex:1;border-collapse:collapse;font-size:13px;'>" +
+      "<tr><td style='padding:5px 8px;border:1px solid #cbd5e1;background:#f8fafc;width:38%;'><b>Qarz beruvchi:</b></td><td style='padding:5px 8px;border:1px solid #cbd5e1;'>Asiaelectronics Technology Company (Himoydinov Bahodir, +998777772268)</td></tr>" +
+      "<tr><td style='padding:5px 8px;border:1px solid #cbd5e1;background:#f8fafc;'><b>Qarz oluvchi (F.I.Sh):</b></td><td style='padding:5px 8px;border:1px solid #cbd5e1;font-weight:800;'>" + esc(rec.fullName) + "</td></tr>" +
+      "<tr><td style='padding:5px 8px;border:1px solid #cbd5e1;background:#f8fafc;'><b>Pasport seriya/raqami:</b></td><td style='padding:5px 8px;border:1px solid #cbd5e1;font-family:monospace;font-size:14px;font-weight:800;'>" + esc(rec.passport) + "</td></tr>" +
+      "<tr><td style='padding:5px 8px;border:1px solid #cbd5e1;background:#f8fafc;'><b>Telefon raqami:</b></td><td style='padding:5px 8px;border:1px solid #cbd5e1;'>" + esc(rec.phone || "-") + "</td></tr>" +
+      "<tr><td style='padding:5px 8px;border:1px solid #cbd5e1;background:#f8fafc;'><b>Qarz summasi:</b></td><td style='padding:5px 8px;border:1px solid #cbd5e1;color:#dc2626;font-size:15px;font-weight:900;'>" + esc(fmtSum(rec.debt)) + "</td></tr>" +
+      "<tr><td style='padding:5px 8px;border:1px solid #cbd5e1;background:#f8fafc;'><b>Qaytarish muddati:</b></td><td style='padding:5px 8px;border:1px solid #cbd5e1;font-weight:800;'>" + esc(rec.dueDate || "-") + "</td></tr>" +
+      "<tr><td style='padding:5px 8px;border:1px solid #cbd5e1;background:#f8fafc;'><b>Shartnoma asosi:</b></td><td style='padding:5px 8px;border:1px solid #cbd5e1;'>" + esc(rec.basis || "O'zaro kelishuv asosida") + "</td></tr>" +
+      "</table>" +
+      "<div style='text-align:center;flex-shrink:0;'>" + faceHtml +
+      "<div style='font-size:11px;font-weight:700;color:#0f172a;margin-top:5px;'>FACE ID TASDIQLANGAN</div>" +
+      "<div style='font-size:10px;color:#475569;'>" + esc(rec.passport) + "</div>" +
+      "</div></div>" +
+      "<div style='background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:14px 16px;margin-bottom:18px;'>" +
+      "<div style='font-weight:800;font-size:13.5px;margin-bottom:8px;text-transform:uppercase;'>Shartnoma shartlari va moddalari:</div>" +
+      clauses +
+      "</div>" +
+      "<div style='display:flex;justify-content:space-between;gap:24px;margin-top:26px;font-size:13px;'>" +
+      "<div style='flex:1;border:1px solid #cbd5e1;border-radius:8px;padding:12px;'>" +
+      "<div style='font-weight:800;margin-bottom:6px;'>QARZ BERUVCHI:</div>" +
+      "<div>Asiaelectronics Technology Company</div>" +
+      "<div>Himoydinov Bahodir</div>" +
+      "<div style='margin-top:22px;border-top:1px solid #0f172a;padding-top:4px;'>Imzo / Muhr: _________________</div>" +
+      "</div>" +
+      "<div style='flex:1;border:1px solid #cbd5e1;border-radius:8px;padding:12px;'>" +
+      "<div style='font-weight:800;margin-bottom:6px;'>QARZ OLUVCHI:</div>" +
+      "<div>" + esc(rec.fullName) + "</div>" +
+      "<div>Pasport: <b>" + esc(rec.passport) + "</b></div>" +
+      "<div style='margin-top:22px;border-top:1px solid #0f172a;padding-top:4px;'>Imzo: _________________</div>" +
+      "</div></div></div></body></html>"
+    );
+    w.document.close();
+    w.focus();
+  }
+
+  function setAlert(msg, isError) {
+    var box = document.getElementById("aqp-alert");
+    if (!box) return;
+    if (!msg) { box.style.display = "none"; box.textContent = ""; return; }
+    box.style.display = "block";
+    box.style.background = isError ? "#fef2f2" : "#ecfdf5";
+    box.style.border = "1px solid " + (isError ? "#ef4444" : "#10b981");
+    box.style.color = isError ? "#991b1b" : "#065f46";
+    box.textContent = msg;
+  }
+
+  function renderTable() {
+    var tbody = document.getElementById("aqp-tbody");
+    var stat = document.getElementById("aqp-stat");
+    var qEl = document.getElementById("aqp-search");
+    if (!tbody) return;
+
+    var needle = String(qEl ? qEl.value : "").trim().toLowerCase();
+    var all = loadList();
+    var totalDebt = all.reduce(function (s, x) { return s + toNum(x.debt); }, 0);
+    var rows = all.filter(function (r) {
+      if (!needle) return true;
+      return [r.fullName, r.phone, r.passport, r.docNo, r.basis].join(" ").toLowerCase().indexOf(needle) !== -1;
+    });
+
+    if (stat) stat.textContent = all.length + " ta faol qarz shartnomasi • Jami: " + fmtSum(totalDebt);
+    tbody.innerHTML = rows.map(function (r) {
+      var miniFace = r.faceDataUrl
+        ? "<img src='" + r.faceDataUrl + "' style='width:34px;height:34px;border-radius:6px;object-fit:cover;vertical-align:middle;border:1px solid #cbd5e1;' />"
+        : "-";
+      return "<tr style='border-bottom:1px solid #e2e8f0;'>" +
+        "<td style='padding:8px 10px;font-weight:800;'>" + esc(r.docNo) + "</td>" +
+        "<td style='padding:8px 10px;text-align:center;'>" + miniFace + "</td>" +
+        "<td style='padding:8px 10px;font-weight:700;'>" + esc(r.fullName) + "</td>" +
+        "<td style='padding:8px 10px;'>" + esc(r.phone || "-") + "</td>" +
+        "<td style='padding:8px 10px;font-family:monospace;font-weight:800;'>" + esc(r.passport || "-") + "</td>" +
+        "<td style='padding:8px 10px;text-align:right;font-weight:800;color:#dc2626;'>" + esc(fmtSum(r.debt)) + "</td>" +
+        "<td style='padding:8px 10px;'>" + esc(r.dueDate || "-") + "</td>" +
+        "<td style='padding:8px 10px;text-align:center;white-space:nowrap;'>" +
+        "<button type='button' data-pdf='" + esc(r.docNo) + "' style='padding:6px 11px;border:0;border-radius:6px;background:#0284c7;color:#fff;font-weight:700;cursor:pointer;margin-right:5px;'>PDF Shartnoma</button>" +
+        "<button type='button' data-paydel='" + esc(r.docNo) + "' style='padding:6px 10px;border:0;border-radius:6px;background:#dc2626;color:#fff;font-weight:700;cursor:pointer;'>To'landi / O'chirish</button>" +
+        "</td></tr>";
+    }).join("") || "<tr><td colspan='8' style='padding:16px;text-align:center;color:#64748b;'>Hozircha faol shartnoma yo'q</td></tr>";
+  }
+
+  function setFacePreview(url, sig) {
+    faceData = url || "";
+    faceSig = Array.isArray(sig) ? sig : [];
+    var box = document.getElementById("aqp-face");
+    if (!box) return;
+    if (faceData) {
+      var dup = findDuplicateFace(faceSig, loadList());
+      if (dup) {
+        setAlert("BLOKLANDI: Bu Face ID yuz tasviri " + dup.contract.passport + " (" + dup.contract.docNo + ") bilan " + dup.similarity + "% mos keldi. Shartnoma tuzilmaydi!", true);
+      } else {
+        setAlert("", false);
+      }
+      box.innerHTML = "<img src='" + faceData + "' style='width:100%;height:100%;object-fit:cover;' />";
+    } else {
+      box.innerHTML = "<span style='font-size:11px;color:#94a3b8;text-align:center;'>Mijoz Face ID<br/>(majburiy)</span>";
+    }
+  }
+
+  function openMijozlarShartnoma() {
+    cleanupOldModals();
+    var modal = document.getElementById(MODAL_ID);
+    if (modal) {
+      modal.style.display = "flex";
+      renderTable();
+      return;
+    }
+
+    modal = document.createElement("div");
+    modal.id = MODAL_ID;
+    modal.style.cssText =
+      "position:fixed;inset:0;z-index:2147483647;background:rgba(2,6,23,0.82);" +
+      "display:flex;align-items:center;justify-content:center;padding:14px;overflow-y:auto;" +
+      "font-family:'Segoe UI',Arial,sans-serif;color:#0f172a;";
+
+    modal.innerHTML =
+      "<div style='width:100%;max-width:1200px;max-height:94vh;overflow-y:auto;background:#f8fafc;border-radius:16px;box-shadow:0 24px 60px rgba(0,0,0,0.45);'>" +
+      "<div style='background:#0f172a;color:#fff;padding:15px 20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;'>" +
+      "<div><div style='font-size:18px;font-weight:800;'>Mijozlar shartnoma — Qarz oldi-berdi (Face ID + Pasport PDF)</div>" +
+      "<div id='aqp-stat' style='font-size:12px;color:#34d399;font-weight:600;'>0 ta faol qarz shartnomasi</div></div>" +
+      "<button type='button' id='aqp-close' style='padding:8px 16px;border:1px solid #475569;border-radius:8px;background:#1e293b;color:#fff;font-weight:700;cursor:pointer;'>Yopish</button>" +
+      "</div>" +
+      "<div style='padding:16px 20px;'>" +
+      "<div id='aqp-alert' style='display:none;padding:10px 14px;border-radius:10px;font-size:13px;font-weight:700;margin-bottom:12px;'></div>" +
+      "<div style='display:grid;grid-template-columns:230px 1fr;gap:16px;margin-bottom:16px;'>" +
+      "<div style='background:#0f172a;color:#fff;border-radius:14px;padding:14px;display:flex;flex-direction:column;align-items:center;gap:10px;'>" +
+      "<div id='aqp-face' style='width:154px;height:154px;border-radius:12px;border:2px dashed #475569;background:#1e293b;display:flex;align-items:center;justify-content:center;overflow:hidden;'><span style='font-size:11px;color:#94a3b8;text-align:center;'>Mijoz Face ID<br/>(majburiy)</span></div>" +
+      "<button type='button' id='aqp-cam' style='width:100%;padding:9px;border:0;border-radius:8px;background:#10b981;color:#0f172a;font-weight:800;font-size:12px;cursor:pointer;'>Face ID (Kamera)</button>" +
+      "<input type='file' id='aqp-file' accept='image/*' style='display:none;' />" +
+      "<button type='button' id='aqp-up' style='width:100%;padding:8px;border:1px solid #475569;border-radius:8px;background:#1e293b;color:#fff;font-weight:700;font-size:12px;cursor:pointer;'>Rasm yuklash</button>" +
+      "</div>" +
+      "<div style='background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:16px;display:flex;flex-direction:column;justify-content:space-between;'>" +
+      "<div style='display:grid;grid-template-columns:repeat(3,1fr);gap:10px;'>" +
+      "<input id='aqp-name' type='text' autocomplete='off' placeholder='Mijoz F.I.Sh' style='padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;' />" +
+      "<input id='aqp-phone' type='text' autocomplete='off' placeholder='Telefon (+998...)' style='padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;' />" +
+      "<input id='aqp-pass' type='text' autocomplete='off' placeholder='Pasport seriya/raqam (AA1234567)' style='padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;font-family:monospace;text-transform:uppercase;' />" +
+      "<input id='aqp-debt' type='number' min='0' step='1000' placeholder='Qarz summasi (so&#39;m)' style='padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;' />" +
+      "<input id='aqp-due' type='date' value='" + todayIso() + "' style='padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;' />" +
+      "<input id='aqp-basis' type='text' autocomplete='off' placeholder='Asos (Buyurtma № yoki tovar nomi)' style='padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;' />" +
+      "</div>" +
+      "<div style='display:flex;gap:8px;margin-top:12px;'>" +
+      "<input id='aqp-cl-inp' type='text' autocomplete='off' placeholder='PDF shartnomaga qo&#39;shimcha modda...' style='flex:1;padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;' />" +
+      "<button type='button' id='aqp-cl-add' style='padding:9px 14px;border:0;border-radius:8px;background:#0f172a;color:#fff;font-weight:700;cursor:pointer;'>+ Modda</button>" +
+      "</div>" +
+      "<div style='display:flex;justify-content:space-between;align-items:center;margin-top:12px;flex-wrap:wrap;gap:8px;'>" +
+      "<span id='aqp-cl-cnt' style='font-size:12px;font-weight:700;color:#059669;'>PDF shartnoma moddalari: " + BASE_CLAUSES.length + " ta</span>" +
+      "<button type='button' id='aqp-save' style='padding:11px 22px;border:0;border-radius:9px;background:#059669;color:#fff;font-size:13.5px;font-weight:800;cursor:pointer;'>Saqlash va Qarz Oldi-Berdi PDF Chiqarish</button>" +
+      "</div></div></div>" +
+      "<div style='background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:14px;'>" +
+      "<div style='display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;'>" +
+      "<b style='font-size:14px;'>Rasmiylashtirilgan qarz shartnomalari</b>" +
+      "<input id='aqp-search' type='text' autocomplete='off' placeholder='Qidiruv: F.I.Sh, telefon yoki pasport...' style='width:340px;max-width:100%;padding:8px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;' />" +
+      "</div>" +
+      "<div style='overflow-x:auto;'><table style='width:100%;border-collapse:collapse;font-size:12.5px;'>" +
+      "<thead><tr style='background:#f1f5f9;color:#334155;'>" +
+      "<th style='padding:8px 10px;text-align:left;'>№</th><th style='padding:8px 10px;text-align:center;'>Face ID</th><th style='padding:8px 10px;text-align:left;'>F.I.Sh</th>" +
+      "<th style='padding:8px 10px;text-align:left;'>Telefon</th><th style='padding:8px 10px;text-align:left;'>Pasport</th><th style='padding:8px 10px;text-align:right;'>Qarz</th>" +
+      "<th style='padding:8px 10px;text-align:left;'>Muddat</th><th style='padding:8px 10px;text-align:center;'>PDF / To'lov</th>" +
+      "</tr></thead><tbody id='aqp-tbody'></tbody></table></div></div></div></div>";
+
+    document.body.appendChild(modal);
+
+    document.getElementById("aqp-close").onclick = function () { modal.style.display = "none"; };
+    document.getElementById("aqp-cam").onclick = function () { startCamera(setFacePreview); };
+    document.getElementById("aqp-up").onclick = function () { document.getElementById("aqp-file").click(); };
+    document.getElementById("aqp-file").onchange = function () {
+      var f = this.files && this.files[0];
+      if (!f) return;
+      var rd = new FileReader();
+      rd.onload = function () { computeFaceSignature(String(rd.result || ""), setFacePreview); };
+      rd.readAsDataURL(f);
+    };
+
+    document.getElementById("aqp-cl-add").onclick = function () {
+      var inp = document.getElementById("aqp-cl-inp");
+      var v = (inp.value || "").trim().replace(/^\d+(-modda)?\.?\s*/i, "");
+      if (!v) return;
+      extraClauses.push(v);
+      inp.value = "";
+      var c = document.getElementById("aqp-cl-cnt");
+      if (c) c.textContent = "PDF shartnoma moddalari: " + (BASE_CLAUSES.length + extraClauses.length) + " ta";
+    };
+
+    document.getElementById("aqp-save").onclick = function () {
+      var fullName = (document.getElementById("aqp-name").value || "").trim();
+      var passportRaw = (document.getElementById("aqp-pass").value || "").trim().toUpperCase();
+      var passportKey = normPassport(passportRaw);
+      var debt = toNum(document.getElementById("aqp-debt").value);
+
+      if (!fullName || !passportKey || !debt) {
+        setAlert("Mijoz F.I.Sh, pasport seriya/raqami va qarz summasini kiriting.", true);
+        return;
+      }
+      if (!faceData || !faceSig.length) {
+        setAlert("Face ID rasm majburiy! Kamera orqali oling yoki rasm yuklang.", true);
+        return;
+      }
+
+      var list = loadList();
+      var passDup = list.filter(function (x) { return normPassport(x.passport) === passportKey; })[0];
+      if (passDup) {
+        setAlert("BLOKLANDI: " + passportRaw + " pasporti uchun faol shartnoma mavjud (" + passDup.docNo + " — " + passDup.fullName + ").", true);
+        return;
+      }
+
+      var faceDup = findDuplicateFace(faceSig, list);
+      if (faceDup) {
+        setAlert("BLOKLANDI: 2 ta yuz (Face ID) mos keldi (" + faceDup.similarity + "%). " + faceDup.contract.docNo + " shartnomasi bilan bir xil!", true);
+        return;
+      }
+
+      var rec = {
+        docNo: "SH-" + String(Date.now()).slice(-6),
+        createdAt: nowText(),
+        fullName: fullName,
+        phone: (document.getElementById("aqp-phone").value || "").trim(),
+        passport: passportRaw,
+        debt: debt,
+        dueDate: document.getElementById("aqp-due").value || todayIso(),
+        basis: (document.getElementById("aqp-basis").value || "").trim(),
+        clauses: BASE_CLAUSES.concat(extraClauses),
+        faceDataUrl: faceData,
+        faceSig: faceSig
+      };
+
+      list.unshift(rec);
+      if (!saveList(list)) return;
+
+      document.getElementById("aqp-name").value = "";
+      document.getElementById("aqp-phone").value = "";
+      document.getElementById("aqp-pass").value = "";
+      document.getElementById("aqp-debt").value = "";
+      document.getElementById("aqp-basis").value = "";
+      extraClauses = [];
+      setFacePreview("", []);
+      var c = document.getElementById("aqp-cl-cnt");
+      if (c) c.textContent = "PDF shartnoma moddalari: " + BASE_CLAUSES.length + " ta";
+      setAlert("Qarz oldi-berdi shartnomasi (" + rec.docNo + ") tuzildi va PDF ochildi.", false);
+
+      renderTable();
+      generateQarzContractPdf(rec);
+    };
+
+    document.getElementById("aqp-search").oninput = renderTable;
+    document.getElementById("aqp-tbody").onclick = function (ev) {
+      var pdfBtn = ev.target && ev.target.closest ? ev.target.closest("[data-pdf]") : null;
+      if (pdfBtn) {
+        var hit = loadList().filter(function (x) { return x.docNo === pdfBtn.getAttribute("data-pdf"); })[0];
+        if (hit) generateQarzContractPdf(hit);
+        return;
+      }
+      var delBtn = ev.target && ev.target.closest ? ev.target.closest("[data-paydel]") : null;
+      if (delBtn) {
+        var docNo = delBtn.getAttribute("data-paydel");
+        if (!confirm(docNo + " shartnoma bo'yicha qarz to'liq to'landimi? Shartnoma o'chiriladi.")) return;
+        saveList(loadList().filter(function (x) { return x.docNo !== docNo; }));
+        setAlert(docNo + " shartnomasi to'lov yakunlangani sababli o'chirildi.", false);
+        renderTable();
+      }
+    };
+
+    renderTable();
+  }
+
+  window.openAsiatechShartnoma = openMijozlarShartnoma;
+
+  function bindTopMenu() {
+    var nodes = document.querySelectorAll("a, button, div, span, li");
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      if (!el || el.children.length > 0) continue;
+      var txt = (el.textContent || "").trim();
+      if (txt === "Mijozlar shartnoma" || txt === "Vazifalar" || txt === "Задачи") {
+        var r = el.getBoundingClientRect();
+        if (r.top >= -5 && r.top <= 115) {
+          el.dataset.atTopShartnoma = "1";
+          if (txt !== "Mijozlar shartnoma") el.textContent = "Mijozlar shartnoma";
+        }
+      }
+    }
+  }
+
+  ["keydown", "keypress", "keyup", "beforeinput", "focusin"].forEach(function (evName) {
+    window.addEventListener(evName, function (ev) {
+      var modal = document.getElementById(MODAL_ID);
+      if (!modal || modal.style.display === "none") return;
+      var active = document.activeElement;
+      if (active && active.closest && active.closest("#" + MODAL_ID)) {
+        ev.stopPropagation();
+        if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+      }
+    }, true);
+  });
+
+  document.addEventListener("click", function (ev) {
+    var t = ev.target && ev.target.closest ? ev.target.closest("a,button,div,span,li") : null;
+    if (!t || t.closest("#" + MODAL_ID)) return;
+    var r = t.getBoundingClientRect();
+    if (r.top < -5 || r.top > 115) return;
+    var txt = (t.textContent || "").trim();
+    if (t.dataset.atTopShartnoma === "1" || txt === "Mijozlar shartnoma" || txt === "Vazifalar" || txt === "Задачи") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+      openMijozlarShartnoma();
+    }
+  }, true);
+
+  cleanupOldModals();
+  bindTopMenu();
+  setInterval(bindTopMenu, 1500);
+})();
 
   </script>
 </body>
