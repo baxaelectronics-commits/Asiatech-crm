@@ -31251,6 +31251,189 @@
   window.addEventListener("load", schedule);
   schedule();
 })();
+(function () {
+  if (window.__asiatechNameUnderDebtMetaV1) return;
+  window.__asiatechNameUnderDebtMetaV1 = true;
+
+  var PAY_KEY = "asiatech_crm_payment_ledger_v1";
+  var DEBT_KEY = "asiatech_debts_v1";
+  var META_CLASS = "at-debt-name-meta";
+  var rafId = 0;
+
+  function toNum(v) {
+    var n = parseInt(String(v || "").replace(/[^\d-]/g, ""), 10);
+    return isFinite(n) ? Math.max(0, n) : 0;
+  }
+
+  function fmt(n) {
+    return String(Math.max(0, Math.round(Number(n) || 0))).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function readJson(k, fb) {
+    try {
+      var raw = localStorage.getItem(k);
+      return raw ? JSON.parse(raw) : fb;
+    } catch (e) { return fb; }
+  }
+
+  function normName(s) {
+    return String(s || "")
+      .split("To'langan:")[0]
+      .split("Qarz olingan:")[0]
+      .split("Oxirgi to'lov:")[0]
+      .split("To'lov hali yo'q")[0]
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+  }
+
+  function parseDurationToDate(durText) {
+    var txt = String(durText || "");
+    var dMatch = txt.match(/(\d+)\s*kun/);
+    var hMatch = txt.match(/(\d+)\s*soat/);
+    var days = dMatch ? parseInt(dMatch[1], 10) : 0;
+    var hours = hMatch ? parseInt(hMatch[1], 10) : 0;
+    if (!days && !hours) return "";
+    var dt = new Date(Date.now() - ((days * 24 + hours) * 3600 * 1000));
+    var p = function (x) { return x < 10 ? "0" + x : "" + x; };
+    return p(dt.getDate()) + "." + p(dt.getMonth() + 1) + "." + dt.getFullYear();
+  }
+
+  function findDebtTable() {
+    var tables = document.querySelectorAll("table");
+    for (var i = 0; i < tables.length; i++) {
+      var head = (tables[i].tHead ? tables[i].tHead.textContent : tables[i].textContent) || "";
+      if (head.indexOf("Mijoz ismi") !== -1 && head.indexOf("Qarzdorligi") !== -1) {
+        return tables[i];
+      }
+    }
+    return null;
+  }
+
+  function buildMaps() {
+    var paidMap = {};
+    var lastDateMap = {};
+    var debtDateMap = {};
+
+    var pays = readJson(PAY_KEY, []);
+    if (Array.isArray(pays)) {
+      pays.forEach(function (p) {
+        var key = normName(p.c || p.client || (p.k || "").split("|")[0]);
+        if (!key) return;
+        paidMap[key] = (paidMap[key] || 0) + toNum(p.a || p.amount);
+        if (!lastDateMap[key] && (p.d || p.date)) lastDateMap[key] = p.d || p.date;
+      });
+    }
+
+    var debts = readJson(DEBT_KEY, []);
+    if (Array.isArray(debts)) {
+      debts.forEach(function (c) {
+        var key = normName(c.name);
+        if (!key) return;
+        if (c.createdAt || c.date) debtDateMap[key] = c.createdAt || c.date;
+        if (Array.isArray(c.payments)) {
+          c.payments.forEach(function (p) {
+            paidMap[key] = (paidMap[key] || 0) + toNum(p.amount);
+            if (!lastDateMap[key] && p.date) lastDateMap[key] = p.date;
+          });
+        }
+      });
+    }
+
+    return { paidMap: paidMap, lastDateMap: lastDateMap, debtDateMap: debtDateMap };
+  }
+
+  function hideDuplicateSearchBars(table) {
+    var boxes = document.querySelectorAll("[id*='search'], [class*='search-bar']");
+    var kept = null;
+    for (var i = 0; i < boxes.length; i++) {
+      var el = boxes[i];
+      if (!el.querySelector("input")) continue;
+      if (table && table.parentNode && el.parentNode === table.parentNode) {
+        if (!kept) {
+          kept = el;
+        } else if (el !== kept) {
+          el.style.display = "none";
+        }
+      }
+    }
+  }
+
+  function applyUnderNameInfo() {
+    var table = findDebtTable();
+    if (!table) return;
+
+    hideDuplicateSearchBars(table);
+    var maps = buildMaps();
+    var infoByName = {};
+
+    var trs = table.querySelectorAll("tbody tr");
+    for (var i = 0; i < trs.length; i++) {
+      var tds = trs[i].querySelectorAll("td");
+      if (tds.length < 5) continue;
+
+      var name = normName(tds[0].textContent);
+      if (!name) continue;
+
+      var paid = maps.paidMap[name] || 0;
+      var durText = (tds[3] && tds[3].textContent) || "";
+      var takenDate = maps.debtDateMap[name] || parseDurationToDate(durText) || "—";
+      var lastPay = maps.lastDateMap[name] || "";
+
+      var meta = tds[0].querySelector("." + META_CLASS);
+      if (!meta) {
+        meta = document.createElement("div");
+        meta.className = META_CLASS;
+        meta.style.cssText = "font-size:11.5px;line-height:1.35;margin-top:3px;color:#334155;";
+        tds[0].appendChild(meta);
+      }
+
+      meta.innerHTML =
+        "<span style='color:#059669;font-weight:700'>To'langan: " + esc(fmt(paid)) + "</span>" +
+        " • <span style='color:#475569'>Qarz olingan: <b>" + esc(takenDate) + "</b></span>" +
+        (lastPay ? "<div style='color:#0284c7;font-size:11px'>Oxirgi to'lov: " + esc(lastPay) + "</div>" : "");
+
+      infoByName[name] = { paid: paid, takenDate: takenDate };
+    }
+
+    // Qidiruv natijalari ro'yxatida ham to'langan summa va qarz olingan sanani ko'rsatish
+    var outBox = document.getElementById("at-q-out");
+    if (outBox && outBox.style.display !== "none") {
+      outBox.querySelectorAll("button").forEach(function (btn) {
+        var b = btn.querySelector("b");
+        if (!b) return;
+        var key = normName(b.textContent);
+        var info = infoByName[key];
+        if (!info || btn.querySelector(".at-q-sub")) return;
+        var sub = document.createElement("div");
+        sub.className = "at-q-sub";
+        sub.style.cssText = "font-size:11px;color:#059669;font-weight:700;margin-top:2px;";
+        sub.textContent = "To'langan: " + fmt(info.paid) + " • Qarz olingan: " + info.takenDate;
+        b.parentElement.appendChild(sub);
+      });
+    }
+  }
+
+  function schedule() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(function () {
+      rafId = 0;
+      applyUnderNameInfo();
+    });
+  }
+
+  document.addEventListener("input", schedule, true);
+  document.addEventListener("click", function () { setTimeout(schedule, 150); }, true);
+  window.addEventListener("hashchange", schedule);
+  window.addEventListener("load", schedule);
+  schedule();
+})();
 
   </script>
 </body>
