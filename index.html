@@ -30146,6 +30146,125 @@
   window.addEventListener("load", scheduleBind);
   scheduleBind();
 })();
+(function () {
+  if (window.__asiatechRemainRedBadgeV1) return;
+  window.__asiatechRemainRedBadgeV1 = true;
+
+  var DEBT_KEY = "asiatech_crm_debt_overrides_v1";
+  var rafId = 0;
+
+  function toNum(v) {
+    var n = parseFloat(String(v || "").replace(/\s+/g, "").replace(/,/g, ".").replace(/[^\d.-]/g, ""));
+    return isFinite(n) ? Math.max(0, Math.round(n)) : 0;
+  }
+
+  function fmtSum(n) {
+    return String(Math.max(0, Math.round(Number(n) || 0))).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function esc(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function findModal() {
+    var boxes = document.querySelectorAll("div");
+    for (var i = 0; i < boxes.length; i++) {
+      var el = boxes[i];
+      if (el.offsetHeight < 180 || el.offsetWidth < 300) continue;
+      var t = el.textContent || "";
+      if (t.indexOf("Pul kirimlari tarixi") !== -1 && t.indexOf("Jami kirim:") !== -1 && el.querySelector("table")) {
+        return el;
+      }
+    }
+    return null;
+  }
+
+  function findClientDebtFromTable(clientName, phone) {
+    var cleanName = String(clientName || "").toLowerCase().trim();
+    var cleanPhone = String(phone || "").replace(/\D/g, "");
+    var rows = document.querySelectorAll("table tbody tr");
+    var sum = 0;
+
+    for (var i = 0; i < rows.length; i++) {
+      var c = rows[i].querySelectorAll("td");
+      if (c.length < 5) continue;
+      var rName = String(c[0].textContent || "").toLowerCase();
+      var rPhone = String(c[1].textContent || "").replace(/\D/g, "");
+      var nameMatch = cleanName && rName.indexOf(cleanName) !== -1;
+      var phoneMatch = cleanPhone && rPhone && rPhone.indexOf(cleanPhone) !== -1;
+      if (nameMatch || phoneMatch) {
+        sum += toNum(c[4].textContent);
+      }
+    }
+
+    if (sum > 0) return sum;
+
+    try {
+      var ov = JSON.parse(localStorage.getItem(DEBT_KEY) || "{}");
+      var keys = Object.keys(ov || {});
+      for (var k = 0; k < keys.length; k++) {
+        if (cleanName && keys[k].indexOf(cleanName) !== -1) {
+          return toNum(ov[keys[k]]);
+        }
+      }
+    } catch (e) {}
+    return 0;
+  }
+
+  function renderRedRemainInModal() {
+    var modal = findModal();
+    if (!modal) return;
+
+    var txt = modal.textContent || "";
+    var titleMatch = txt.match(/([^\n]+?)\s*—\s*Pul kirimlari tarixi/);
+    var phoneMatch = txt.match(/Telefon nomeri:\s*([^\n]+)/);
+    var paidMatch = txt.match(/Jami kirim:\s*([\d\s\u00a0]+)\s*so['’`]?m/i);
+
+    var clientName = titleMatch ? titleMatch[1].trim() : "";
+    var phone = phoneMatch ? phoneMatch[1].trim() : "";
+    var paidSum = paidMatch ? toNum(paidMatch[1]) : 0;
+
+    var remainDebt = findClientDebtFromTable(clientName, phone);
+    var badge = modal.querySelector("#at-modal-remain-red");
+
+    if (!badge) {
+      badge = document.createElement("div");
+      badge.id = "at-modal-remain-red";
+      badge.style.cssText =
+        "margin-top:12px;padding:11px 14px;border-radius:10px;" +
+        "background:#fef2f2;border:1.5px solid #ef4444;color:#dc2626;" +
+        "display:flex;justify-content:space-between;align-items:center;gap:10px;font-weight:900;";
+      var tbl = modal.querySelector("table");
+      if (tbl && tbl.parentNode) {
+        tbl.parentNode.insertAdjacentElement("afterend", badge);
+      } else {
+        modal.appendChild(badge);
+      }
+    }
+
+    var nextHtml =
+      "<span style='font-size:13.5px;color:#7f1d1d;'>Qolgan qarz (Jami kirim: " + esc(fmtSum(paidSum)) + "):</span>" +
+      "<span style='font-size:17px;color:#dc2626;'>" + esc(fmtSum(remainDebt)) + "</span>";
+    if (badge.innerHTML !== nextHtml) badge.innerHTML = nextHtml;
+  }
+
+  function scheduleCheck() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(function () {
+      rafId = 0;
+      renderRedRemainInModal();
+    });
+  }
+
+  document.addEventListener("click", function () {
+    setTimeout(scheduleCheck, 80);
+    setTimeout(scheduleCheck, 260);
+  }, true);
+
+  window.addEventListener("load", scheduleCheck);
+})();
 
   </script>
 </body>
