@@ -30265,6 +30265,202 @@
 
   window.addEventListener("load", scheduleCheck);
 })();
+(function () {
+  if (window.__asiatechExactDebtBalanceV2) return;
+  window.__asiatechExactDebtBalanceV2 = true;
+
+  var BASE_DEBT_KEY = "asiatech_crm_base_debt_v1";
+  var rafId = 0;
+
+  function toNum(v) {
+    var s = String(v || "").replace(/[^\d-]/g, "");
+    var n = parseInt(s, 10);
+    return isFinite(n) ? Math.max(0, n) : 0;
+  }
+
+  function fmtSum(n) {
+    return String(Math.max(0, Math.round(Number(n) || 0))).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function esc(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function readBaseMap() {
+    try {
+      var o = JSON.parse(localStorage.getItem(BASE_DEBT_KEY) || "{}");
+      return o && typeof o === "object" ? o : {};
+    } catch (e) { return {}; }
+  }
+
+  function writeBaseMap(o) {
+    try { localStorage.setItem(BASE_DEBT_KEY, JSON.stringify(o || {})); } catch (e) {}
+  }
+
+  // Ichki oq dialog oynani aniq topish ("Yopish" tugmasi va jadvali bor eng kichik konteyner)
+  function findInnerHistoryDialog() {
+    var tables = document.querySelectorAll("table");
+    for (var i = 0; i < tables.length; i++) {
+      var tbl = tables[i];
+      if ((tbl.textContent || "").indexOf("Qancha pul kirim qildi") === -1) continue;
+      var box = tbl.parentElement;
+      while (box && box !== document.body) {
+        var txt = box.textContent || "";
+        if (txt.indexOf("Pul kirimlari tarixi") !== -1 && txt.indexOf("Yopish") !== -1) {
+          return box;
+        }
+        box = box.parentElement;
+      }
+    }
+    return null;
+  }
+
+  function findClientRow(clientName, phone) {
+    var cleanName = String(clientName || "").toLowerCase().trim();
+    var cleanPhone = String(phone || "").replace(/\D/g, "");
+    var rows = document.querySelectorAll("table tbody tr");
+    for (var i = 0; i < rows.length; i++) {
+      var c = rows[i].querySelectorAll("td");
+      if (c.length < 5) continue;
+      var rName = String(c[0].textContent || "").toLowerCase().trim();
+      var rPhone = String(c[1].textContent || "").replace(/\D/g, "");
+      if ((cleanPhone && rPhone && rPhone === cleanPhone) || (cleanName && rName === cleanName)) {
+        return rows[i];
+      }
+    }
+    return null;
+  }
+
+  function recalcTopTotal() {
+    var rows = document.querySelectorAll("table tbody tr");
+    var total = 0, count = 0;
+    for (var i = 0; i < rows.length; i++) {
+      var c = rows[i].querySelectorAll("td");
+      if (c.length < 5) continue;
+      var t = c[4].textContent || "";
+      if (t.indexOf("so'm") === -1 && t.indexOf("so‘m") === -1 && t.indexOf("som") === -1) continue;
+      total += toNum(t);
+      count++;
+    }
+    if (!count) return;
+    var label = "Jami qarz: " + fmtSum(total);
+    var labels = document.querySelectorAll("div,span,b,strong,button");
+    for (var j = 0; j < labels.length; j++) {
+      var el = labels[j];
+      if (el.children.length) continue;
+      var s = (el.textContent || "").trim();
+      if (/^Jami qarz(dorlik)?\s*:/i.test(s) && s !== label) el.textContent = label;
+    }
+  }
+
+  function updateHistoryModalBalance() {
+    // Eski tashqarida qolib ketgan bloklarni tozalash
+    document.querySelectorAll("#at-modal-remain-red").forEach(function (el) {
+      if (!findInnerHistoryDialog() || !findInnerHistoryDialog().contains(el)) el.remove();
+    });
+
+    var dialog = findInnerHistoryDialog();
+    if (!dialog) return;
+
+    var fullTxt = dialog.textContent || "";
+    var titleMatch = fullTxt.match(/([^\n]+?)\s*—\s*Pul kirimlari tarixi/);
+    var phoneMatch = fullTxt.match(/Telefon nomeri:\s*([^\n]+)/);
+    var clientName = titleMatch ? titleMatch[1].trim() : "Mijoz";
+    var phone = phoneMatch ? phoneMatch[1].trim() : "";
+    var clientKey = (clientName + "|" + phone.replace(/\D/g, "")).toLowerCase();
+
+    // Modal jadvalidagi barcha kirim summalarini qo'shib hisoblash
+    var modalTable = dialog.querySelector("table");
+    var payRows = modalTable ? modalTable.querySelectorAll("tbody tr") : [];
+    var totalPaid = 0;
+    for (var i = 0; i < payRows.length; i++) {
+      var tds = payRows[i].querySelectorAll("td");
+      if (tds.length >= 4) {
+        totalPaid += toNum(tds[3].textContent);
+      }
+    }
+
+    // Asosiy jadvaldan mijozning boshlang'ich (asosiy) qarzini olish va saqlab qo'yish
+    var row = findClientRow(clientName, phone);
+    var debtCell = row ? row.querySelectorAll("td")[4] : null;
+    var rowDebtNow = debtCell ? toNum(debtCell.textContent) : 0;
+
+    var baseMap = readBaseMap();
+    if (!baseMap[clientKey] || baseMap[clientKey] < rowDebtNow) {
+      // Agar CRM jadvalida asosiy qarz (masalan 7 730 000) hali kamaytirilmagan bo'lsa, uni asosiy qarz sifatida olamiz
+      if (rowDebtNow > 0) {
+        baseMap[clientKey] = rowDebtNow;
+        writeBaseMap(baseMap);
+      }
+    }
+
+    var baseDebt = toNum(baseMap[clientKey]) || rowDebtNow;
+    var remainDebt = Math.max(0, baseDebt - totalPaid);
+
+    // Asosiy jadvaldagi qator qarzini ham qolgan qarzga moslab kamaytirish
+    if (debtCell && baseDebt > 0) {
+      var nextCellTxt = fmtSum(remainDebt);
+      if ((debtCell.textContent || "").trim() !== nextCellTxt) {
+        debtCell.textContent = nextCellTxt;
+        debtCell.style.color = remainDebt > 0 ? "#dc2626" : "#059669";
+        debtCell.style.fontWeight = "800";
+        recalcTopTotal();
+      }
+    }
+
+    // Modal ichida "Yopish" tugmasidan oldin aniq hisob-kitob kartasini joylashtirish
+    var card = dialog.querySelector("#at-exact-balance-box");
+    if (!card) {
+      card = document.createElement("div");
+      card.id = "at-exact-balance-box";
+      card.style.cssText =
+        "margin-top:12px;margin-bottom:10px;padding:12px 14px;border-radius:10px;" +
+        "background:#fef2f2;border:1.5px solid #ef4444;font-family:'Segoe UI',Arial,sans-serif;";
+
+      var closeBtn = null;
+      var btns = dialog.querySelectorAll("button");
+      for (var b = 0; b < btns.length; b++) {
+        if ((btns[b].textContent || "").trim() === "Yopish") { closeBtn = btns[b]; break; }
+      }
+      if (closeBtn && closeBtn.parentNode) {
+        closeBtn.parentNode.insertBefore(card, closeBtn);
+      } else if (modalTable && modalTable.parentNode) {
+        modalTable.parentNode.insertAdjacentElement("afterend", card);
+      } else {
+        dialog.appendChild(card);
+      }
+    }
+
+    card.innerHTML =
+      "<div style='display:flex;justify-content:space-between;font-size:13px;color:#334155;margin-bottom:5px;'>" +
+      "<span>Asosiy qarz:</span><b>" + esc(fmtSum(baseDebt)) + "</b>" +
+      "</div>" +
+      "<div style='display:flex;justify-content:space-between;font-size:13px;color:#059669;margin-bottom:7px;'>" +
+      "<span>Jami kirim qilindi:</span><b>- " + esc(fmtSum(totalPaid)) + "</b>" +
+      "</div>" +
+      "<div style='border-top:1px dashed #fca5a5;padding-top:7px;display:flex;justify-content:space-between;align-items:center;'>" +
+      "<span style='font-size:14px;font-weight:800;color:#7f1d1d;'>Qolgan qarz:</span>" +
+      "<span style='font-size:18px;font-weight:900;color:#dc2626;'>" + esc(fmtSum(remainDebt)) + "</span>" +
+      "</div>";
+  }
+
+  function scheduleUpdate() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(function () {
+      rafId = 0;
+      updateHistoryModalBalance();
+    });
+  }
+
+  document.addEventListener("click", function () {
+    setTimeout(scheduleUpdate, 60);
+    setTimeout(scheduleUpdate, 220);
+  }, true);
+
+  window.addEventListener("load", scheduleUpdate);
+})();
 
   </script>
 </body>
