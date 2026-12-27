@@ -30411,6 +30411,98 @@
   window.addEventListener("load", schedule);
   schedule();
 })();
+(function () {
+  if (window.__asiatechDebtSummaryBarV1) return;
+  window.__asiatechDebtSummaryBarV1 = true;
+
+  var PAY_KEY = "asiatech_crm_payment_ledger_v1";
+  var BAR_ID = "at-debt-summary-bar-v1";
+
+  function toNum(v) {
+    var n = parseFloat(String(v || "").replace(/\s+/g, "").replace(/,/g, ".").replace(/[^\d.-]/g, ""));
+    return isFinite(n) ? Math.max(0, n) : 0;
+  }
+
+  function fmt(n) {
+    return String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function readPayments() {
+    try {
+      var arr = JSON.parse(localStorage.getItem(PAY_KEY) || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function renderSummary() {
+    var rows = document.querySelectorAll("table tbody tr");
+    if (!rows.length) return;
+
+    var remainSum = 0;
+    var rowCount = 0;
+    var paidByClient = {};
+
+    readPayments().forEach(function (p) {
+      var k = String(p.k || p.client || "").trim().toLowerCase();
+      if (!k) return;
+      paidByClient[k] = (paidByClient[k] || 0) + toNum(p.a || p.amount);
+    });
+
+    var totalPaid = 0;
+    rows.forEach(function (tr) {
+      var tds = tr.querySelectorAll("td");
+      if (tds.length < 5) return;
+      var debtTxt = tds[4].textContent || "";
+      if (debtTxt.indexOf("so'm") === -1 && debtTxt.indexOf("so‘m") === -1) return;
+
+      var name = String((tds[0].textContent || "").split("Kirim:")[0] || "").trim().toLowerCase();
+      var phone = String((tds[1] && tds[1].textContent) || "").replace(/\D/g, "");
+      var k = name + "|" + phone;
+
+      remainSum += toNum(debtTxt);
+      totalPaid += toNum(paidByClient[k] || paidByClient[name] || 0);
+      rowCount++;
+    });
+
+    if (!rowCount) return;
+
+    var mainTable = rows[0].closest("table");
+    if (!mainTable || !mainTable.parentNode) return;
+
+    var bar = document.getElementById(BAR_ID);
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = BAR_ID;
+      bar.style.cssText =
+        "display:grid;grid-template-columns:repeat(3,minmax(180px,1fr));gap:10px;margin:10px 0 12px;" +
+        "font-family:'Segoe UI',Arial,sans-serif;";
+      mainTable.parentNode.insertBefore(bar, mainTable);
+    }
+
+    var baseSum = remainSum + totalPaid;
+    bar.innerHTML =
+      "<div style='background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px'>" +
+      "<div style='font-size:11px;color:#475569;font-weight:700'>Jami qarz (boshlang'ich)</div>" +
+      "<div style='font-size:15px;font-weight:900;color:#0f172a'>" + fmt(baseSum) + "</div></div>" +
+      "<div style='background:#ecfdf5;border:1px solid #6ee7b7;border-radius:8px;padding:10px 12px'>" +
+      "<div style='font-size:11px;color:#065f46;font-weight:700'>To'langan (kirim)</div>" +
+      "<div style='font-size:15px;font-weight:900;color:#059669'>" + fmt(totalPaid) + "</div></div>" +
+      "<div style='background:#fef2f2;border:1.5px solid #ef4444;border-radius:8px;padding:10px 12px'>" +
+      "<div style='font-size:11px;color:#991b1b;font-weight:800'>Oxirgi qolgan qarz</div>" +
+      "<div style='font-size:16px;font-weight:900;color:#dc2626'>" + fmt(remainSum) + "</div></div>";
+  }
+
+  function schedule() {
+    requestAnimationFrame(renderSummary);
+  }
+
+  document.addEventListener("click", function () { setTimeout(schedule, 150); }, true);
+  window.addEventListener("hashchange", schedule);
+  window.addEventListener("load", schedule);
+  schedule();
+})();
 
   </script>
 </body>
