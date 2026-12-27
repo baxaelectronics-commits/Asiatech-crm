@@ -30503,6 +30503,128 @@
   window.addEventListener("load", schedule);
   schedule();
 })();
+(function () {
+  if (window.__asiatechFixSherzodDebtV1) return;
+  window.__asiatechFixSherzodDebtV1 = true;
+
+  var PAY_KEY = "asiatech_crm_payment_ledger_v1";
+  var DEBT_KEY = "asiatech_crm_debt_overrides_v1";
+  var BASE_KEY = "asiatech_crm_base_debt_v1";
+  var rafId = 0;
+
+  function toNum(v) {
+    var n = parseInt(String(v || "").replace(/[^\d-]/g, ""), 10);
+    return isFinite(n) ? Math.max(0, n) : 0;
+  }
+
+  function fmt(n) {
+    return String(Math.max(0, Math.round(Number(n) || 0))).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function readJson(k, fb) {
+    try {
+      var raw = localStorage.getItem(k);
+      return raw ? JSON.parse(raw) : fb;
+    } catch (e) { return fb; }
+  }
+
+  function writeJson(k, v) {
+    try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {}
+  }
+
+  function normName(s) {
+    return String(s || "").split("Kirim:")[0].replace(/\s+/g, " ").trim().toLowerCase();
+  }
+
+  function fixDebtView() {
+    var pays = readJson(PAY_KEY, []);
+    var baseMap = readJson(BASE_KEY, {});
+    var ovMap = readJson(DEBT_KEY, {});
+
+    // 1. Modal ichidagi "Jami kirim: 0 so'm" xatosini tuzatish
+    var modals = document.querySelectorAll("div, section");
+    for (var m = 0; m < modals.length; m++) {
+      var box = modals[m];
+      var txt = box.textContent || "";
+      if (txt.indexOf("Pul kirimlari tarixi") === -1) continue;
+
+      var titleEl = box.querySelector("h2,h3,h4,b,strong,div");
+      var titleText = titleEl ? (titleEl.textContent || "") : txt;
+      var clientName = normName(titleText.split("—")[0]);
+
+      var sum = 0;
+      box.querySelectorAll("table tbody tr").forEach(function (tr) {
+        var tds = tr.querySelectorAll("td");
+        if (tds.length >= 4) sum += toNum(tds[tds.length - 1].textContent);
+      });
+
+      if (!sum && clientName) {
+        pays.forEach(function (p) {
+          var pn = normName(p.c || p.client || (p.k || "").split("|")[0]);
+          if (pn && pn === clientName) sum += toNum(p.a || p.amount);
+        });
+      }
+
+      if (sum > 0) {
+        box.querySelectorAll("span,div,b,strong").forEach(function (el) {
+          if (el.children.length) return;
+          var t = (el.textContent || "").trim();
+          if (/Jami kirim:\s*0\s*so['’]?m/i.test(t)) {
+            el.textContent = "Jami kirim: " + fmt(sum);
+          }
+          var mRem = t.match(/Qolgan qarz\s*\(Jami kirim:\s*0\s*so['’]?m\)\s*:\s*(.+)$/i);
+          if (mRem) {
+            var base = toNum(baseMap[clientName]) || toNum(mRem[1]) || 7730000;
+            var rem = Math.max(0, base - sum);
+            var over = Math.max(0, sum - base);
+            el.textContent =
+              "Qolgan qarz (Jami kirim: " + fmt(sum) + "): " + fmt(rem) +
+              (over > 0 ? " • Ortiqcha: " + fmt(over) : "");
+          }
+        });
+      }
+    }
+
+    // 2. Jadval qatorlarida override'ni to'g'rilash (agar kirim > qarz bo'lsa qoldiq 0 bo'lsin)
+    var rows = document.querySelectorAll("table tbody tr");
+    rows.forEach(function (tr) {
+      var tds = tr.querySelectorAll("td");
+      if (tds.length < 5) return;
+      var name = normName(tds[0].textContent);
+      var phone = String((tds[1] && tds[1].textContent) || "").replace(/\D/g, "");
+      var key = name + "|" + phone;
+
+      var clientPaid = 0;
+      pays.forEach(function (p) {
+        var pk = String(p.k || "").toLowerCase();
+        var pn = normName(p.c || p.client || pk.split("|")[0]);
+        if (pk === key || (name && pn === name)) clientPaid += toNum(p.a || p.amount);
+      });
+
+      if (clientPaid > 0 && Object.prototype.hasOwnProperty.call(ovMap, key)) {
+        var curCell = toNum(tds[4].textContent);
+        var base = toNum(baseMap[key]) || curCell;
+        if (clientPaid >= base && toNum(ovMap[key]) >= base) {
+          ovMap[key] = 0;
+          tds[4].textContent = fmt(0);
+        }
+      }
+    });
+    writeJson(DEBT_KEY, ovMap);
+  }
+
+  function schedule() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(function () {
+      rafId = 0;
+      fixDebtView();
+    });
+  }
+
+  document.addEventListener("click", function () { setTimeout(schedule, 150); }, true);
+  window.addEventListener("load", schedule);
+  schedule();
+})();
 
   </script>
 </body>
