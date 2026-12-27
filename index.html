@@ -30265,6 +30265,48 @@
 
   window.addEventListener("load", scheduleCheck);
 })();
+(function () {
+  if (window.__asiatechClearCustomerColV1) return;
+  window.__asiatechClearCustomerColV1 = true;
+
+  var rafId = 0;
+
+  function clearCustomerColumn() {
+    var tables = document.querySelectorAll("table");
+    for (var t = 0; t < tables.length; t++) {
+      var headers = tables[t].querySelectorAll("thead th");
+      var customerIdx = -1;
+      for (var h = 0; h < headers.length; h++) {
+        if ((headers[h].textContent || "").trim().toLowerCase() === "mijoz") {
+          customerIdx = h;
+          break;
+        }
+      }
+      if (customerIdx === -1) continue;
+
+      var rows = tables[t].querySelectorAll("tbody tr");
+      for (var r = 0; r < rows.length; r++) {
+        var cell = rows[r].querySelectorAll("td")[customerIdx];
+        if (cell && cell.textContent !== "") {
+          cell.textContent = "";
+        }
+      }
+    }
+  }
+
+  function schedule() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(function () {
+      rafId = 0;
+      clearCustomerColumn();
+    });
+  }
+
+  document.addEventListener("click", function () { setTimeout(schedule, 120); }, true);
+  window.addEventListener("hashchange", schedule);
+  window.addEventListener("load", schedule);
+  schedule();
+})();
 
   </script>
 </body>
