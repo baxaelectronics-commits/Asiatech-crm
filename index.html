@@ -31582,6 +31582,264 @@
   window.addEventListener("load", schedule);
   schedule();
 })();
+(function () {
+  if (window.__asiatechSalesOrderHistoryV1) return;
+  window.__asiatechSalesOrderHistoryV1 = true;
+
+  var ORDERS_KEY = "asiatech_sales_orders_history_v1";
+  var SAVAT_KEY = "asiatech_savat_orders_ledger_v3";
+  var ORG_NAME = "Uzun tumani ASIA TECH";
+  var PANEL_ID = "at-sales-order-detail-panel";
+  var rafId = 0;
+
+  function num(v) {
+    var n = parseFloat(String(v == null ? 0 : v).replace(/\s+/g, "").replace(/,/g, ".").replace(/[^\d.]/g, ""));
+    return isFinite(n) && n > 0 ? n : 0;
+  }
+
+  function fmt(n) {
+    return String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function readJson(k, fb) {
+    try {
+      var raw = localStorage.getItem(k);
+      var arr = raw ? JSON.parse(raw) : fb;
+      return Array.isArray(arr) ? arr : fb;
+    } catch (e) {
+      return fb;
+    }
+  }
+
+  function writeJson(k, v) {
+    try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {}
+  }
+
+  function parseRowDate(dateStr) {
+    var m = String(dateStr || "").match(/(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{2}):(\d{2}))?/);
+    if (!m) return null;
+    return new Date(
+      parseInt(m[3], 10),
+      parseInt(m[2], 10) - 1,
+      parseInt(m[1], 10),
+      m[4] ? parseInt(m[4], 10) : 0,
+      m[5] ? parseInt(m[5], 10) : 0
+    );
+  }
+
+  function daysSince(dateStr) {
+    var dt = parseRowDate(dateStr);
+    if (!dt) return 0;
+    return Math.floor((Date.now() - dt.getTime()) / 86400000);
+  }
+
+  function findOrdersTable() {
+    var tables = document.querySelectorAll("table");
+    for (var i = 0; i < tables.length; i++) {
+      var txt = (tables[i].tHead ? tables[i].tHead.textContent : tables[i].textContent) || "";
+      if (txt.indexOf("Raqam") !== -1 && txt.indexOf("Sana va vaqt") !== -1 && txt.indexOf("Tashkilot") !== -1) {
+        return tables[i];
+      }
+    }
+    return null;
+  }
+
+  function orderTotal(ord) {
+    return (ord.items || []).reduce(function (s, it) {
+      return s + (num(it.qty) || 1) * num(it.price);
+    }, 0);
+  }
+
+  function syncToSavat(ord) {
+    var sv = readJson(SAVAT_KEY, []);
+    var item = {
+      id: "SV-" + ord.number,
+      number: ord.number,
+      customer: ord.customer || "Mijoz",
+      date: ord.date,
+      org: ORG_NAME,
+      items: ord.items || []
+    };
+    var next = sv.filter(function (x) { return x.number !== ord.number; });
+    next.unshift(item);
+    writeJson(SAVAT_KEY, next);
+  }
+
+  function openOrderDrawer(ord) {
+    var old = document.getElementById(PANEL_ID);
+    if (old) old.remove();
+
+    var total = orderTotal(ord);
+    var days = daysSince(ord.date);
+
+    var rowsHtml = (ord.items || []).map(function (it, i) {
+      var q = num(it.qty) || 1;
+      var p = num(it.price);
+      return "<tr style='border-bottom:1px solid #e2e8f0'>" +
+        "<td style='padding:7px'>" + (i + 1) + "</td>" +
+        "<td style='padding:7px;font-weight:700'>" + esc(it.name) + "</td>" +
+        "<td style='padding:7px;text-align:right'>" + q + " dona</td>" +
+        "<td style='padding:7px;text-align:right'>" + esc(fmt(p)) + "</td>" +
+        "<td style='padding:7px;text-align:right;font-weight:800'>" + esc(fmt(q * p)) + "</td>" +
+        "</tr>";
+    }).join("");
+
+    var modal = document.createElement("div");
+    modal.id = PANEL_ID;
+    modal.style.cssText =
+      "position:fixed;inset:0;z-index:2147483647;background:rgba(2,6,23,.72);" +
+      "display:flex;align-items:center;justify-content:center;padding:14px;font-family:'Segoe UI',Arial,sans-serif;";
+
+    modal.innerHTML =
+      "<div style='background:#fff;color:#0f172a;width:100%;max-width:760px;border-radius:12px;padding:16px;box-shadow:0 24px 60px rgba(0,0,0,.45)'>" +
+      "<div style='display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:10px;margin-bottom:12px'>" +
+      "<div><b style='font-size:17px'>Buyurtma №" + esc(ord.number) + " — " + esc(ord.customer || "Mijoz") + "</b>" +
+      "<div style='font-size:12px;color:#475569'>Sana: <b>" + esc(ord.date) + "</b> • " + days + " kun o'tdi • " + esc(ORG_NAME) + "</div></div>" +
+      "<button id='so-close' type='button' style='padding:6px 12px;border:1px solid #cbd5e1;border-radius:7px;background:#f8fafc;cursor:pointer'>Yopish</button>" +
+      "</div>" +
+      "<div style='max-height:240px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:12px'>" +
+      "<table style='width:100%;border-collapse:collapse;font-size:12.5px'>" +
+      "<thead><tr style='background:#f8fafc'><th style='padding:7px'>№</th><th style='padding:7px;text-align:left'>Sotilgan mahsulot</th>" +
+      "<th style='padding:7px;text-align:right'>Soni</th><th style='padding:7px;text-align:right'>Narxi</th><th style='padding:7px;text-align:right'>Jami</th></tr></thead>" +
+      "<tbody>" + (rowsHtml || "<tr><td colspan='5' style='padding:12px;text-align:center;color:#64748b'>Mahsulot kiritilmagan</td></tr>") + "</tbody></table></div>" +
+      "<div style='display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px'>" +
+      "<input id='so-name' placeholder='Mahsulot (masalan: DS-2CD1023G2-LIU)' style='flex:2;min-width:190px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:7px' />" +
+      "<input id='so-qty' type='number' min='1' value='3' style='width:78px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:7px' />" +
+      "<input id='so-price' type='number' min='0' step='100' placeholder='Narxi' style='width:125px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:7px' />" +
+      "<button id='so-add' type='button' style='padding:8px 14px;border:0;border-radius:7px;background:#059669;color:#fff;font-weight:700;cursor:pointer'>+ Mahsulot saqlash</button>" +
+      "</div>" +
+      "<div style='display:flex;justify-content:space-between;align-items:center'>" +
+      "<b style='font-size:15px'>Jami summa: " + esc(fmt(total)) + "</b>" +
+      "<button id='so-pdf' type='button' style='padding:8px 14px;border:0;border-radius:7px;background:#0284c7;color:#fff;font-weight:700;cursor:pointer'>PDF ko'rish</button>" +
+      "</div></div>";
+
+    document.body.appendChild(modal);
+
+    modal.querySelector("#so-close").onclick = function () { modal.remove(); schedule(); };
+    modal.querySelector("#so-add").onclick = function () {
+      var name = (modal.querySelector("#so-name").value || "").trim();
+      var qty = num(modal.querySelector("#so-qty").value) || 1;
+      var price = num(modal.querySelector("#so-price").value);
+      if (!name) { alert("Mahsulot nomini kiriting."); return; }
+
+      var all = readJson(ORDERS_KEY, []);
+      var target = all.find(function (x) { return x.number === ord.number; }) || ord;
+      target.items = target.items || [];
+      target.items.push({ name: name, qty: qty, price: price });
+      all = all.filter(function (x) { return x.number !== ord.number; });
+      all.unshift(target);
+      writeJson(ORDERS_KEY, all);
+      syncToSavat(target);
+      modal.remove();
+      openOrderDrawer(target);
+      schedule();
+    };
+
+    modal.querySelector("#so-pdf").onclick = function () {
+      var w = window.open("", "_blank", "width=820,height=760");
+      if (!w) { alert("Pop-up oynasiga ruxsat bering."); return; }
+      w.document.open();
+      w.document.write(
+        "<!doctype html><html><head><meta charset='utf-8'><title>Buyurtma №" + esc(ord.number) + "</title>" +
+        "<style>body{font-family:Arial,sans-serif;padding:24px}table{width:100%;border-collapse:collapse;margin-top:12px}" +
+        "th,td{border:1px solid #cbd5e1;padding:8px;font-size:13px}th{background:#f1f5f9;text-align:left}</style></head><body>" +
+        "<h2>" + esc(ORG_NAME) + " — Buyurtma №" + esc(ord.number) + "</h2>" +
+        "<div>Mijoz: <b>" + esc(ord.customer || "Mijoz") + "</b> | Sana: <b>" + esc(ord.date) + "</b></div>" +
+        "<table><thead><tr><th>№</th><th>Mahsulot</th><th>Soni</th><th>Narxi</th><th>Jami</th></tr></thead><tbody>" + rowsHtml + "</tbody></table>" +
+        "<h3 style='text-align:right'>Jami: " + esc(fmt(total)) + "</h3>" +
+        "<script>window.onload=function(){window.print();}</script></body></html>"
+      );
+      w.document.close();
+    };
+  }
+
+  function hydrateSalesTable() {
+    var table = findOrdersTable();
+    if (!table) return;
+
+    var saved = readJson(ORDERS_KEY, []);
+    var byNum = {};
+    saved.forEach(function (o) { byNum[String(o.number)] = o; });
+
+    var trs = table.querySelectorAll("tbody tr");
+    for (var i = 0; i < trs.length; i++) {
+      var tr = trs[i];
+      var tds = tr.querySelectorAll("td");
+      if (tds.length < 6) continue;
+
+      var ordNo = (tds[1].textContent || "").trim();
+      var dateStr = (tds[2].textContent || "").trim();
+      var custCell = tds[3];
+      var sumCell = tds[5];
+      if (!ordNo) continue;
+
+      var ord = byNum[ordNo] || {
+        number: ordNo,
+        date: dateStr,
+        customer: (custCell.textContent || "").trim() || "Mijoz",
+        items: []
+      };
+      ord.date = dateStr || ord.date;
+
+      var ageDays = daysSince(ord.date);
+      var total = orderTotal(ord);
+      var itemsSummary = (ord.items || []).map(function (it) {
+        return it.name + " (" + (num(it.qty) || 1) + " dona)";
+      }).join(", ");
+
+      var tag = tds[1].querySelector(".at-3d-badge");
+      if (!tag) {
+        tag = document.createElement("div");
+        tag.className = "at-3d-badge";
+        tag.style.cssText = "font-size:10.5px;margin-top:2px;font-weight:700;";
+        tds[1].appendChild(tag);
+      }
+      tag.textContent = ageDays >= 3 ? (ageDays + " kun o'tdi") : "3 kundan kam";
+      tag.style.color = ageDays >= 3 ? "#b45309" : "#059669";
+
+      var sub = custCell.querySelector(".at-sold-items");
+      if (!sub) {
+        sub = document.createElement("div");
+        sub.className = "at-sold-items";
+        sub.style.cssText = "font-size:11px;color:#0f172a;margin-top:2px;";
+        custCell.appendChild(sub);
+      }
+      sub.textContent = itemsSummary || "Bosib mahsulot kiriting";
+
+      if (total > 0) sumCell.textContent = fmt(total);
+
+      if (!tr.dataset.atSaleBound) {
+        tr.dataset.atSaleBound = "1";
+        tr.style.cursor = "pointer";
+        tr.addEventListener("click", (function (currentOrd) {
+          return function (ev) {
+            if (ev.target && ev.target.closest && ev.target.closest("input[type='checkbox']")) return;
+            openOrderDrawer(currentOrd);
+          };
+        })(ord), true);
+      }
+    }
+  }
+
+  function schedule() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(function () {
+      rafId = 0;
+      hydrateSalesTable();
+    });
+  }
+
+  document.addEventListener("click", function () { setTimeout(schedule, 150); }, true);
+  window.addEventListener("hashchange", schedule);
+  window.addEventListener("load", schedule);
+  schedule();
+})();
 
   </script>
 </body>
