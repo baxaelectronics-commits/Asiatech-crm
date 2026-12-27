@@ -31232,6 +31232,237 @@
   window.addEventListener("load", schedule);
   schedule();
 })();
+(function () {
+  if (window.__asiatechSearchLedgerRowsV1) return;
+  window.__asiatechSearchLedgerRowsV1 = true;
+
+  var PAY_KEY = "asiatech_crm_payment_ledger_v1";
+  var DEBT_KEY = "asiatech_debts_v1";
+  var OVERRIDE_KEY = "asiatech_crm_debt_overrides_v1";
+  var PANEL_CLASS = "at-search-pay-rows-v1";
+  var rafId = 0;
+
+  function toNum(v) {
+    var n = parseInt(String(v == null ? 0 : v).replace(/[^\d-]/g, ""), 10);
+    return isFinite(n) ? Math.max(0, n) : 0;
+  }
+
+  function fmt(n) {
+    return String(Math.max(0, Math.round(Number(n) || 0))).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function readJson(k, fb) {
+    try {
+      var raw = localStorage.getItem(k);
+      return raw ? JSON.parse(raw) : fb;
+    } catch (e) { return fb; }
+  }
+
+  function writeJson(k, v) {
+    try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {}
+  }
+
+  function normName(s) {
+    return String(s || "").split("•")[0].replace(/\s+/g, " ").trim().toLowerCase();
+  }
+
+  function digits(s) {
+    return String(s || "").replace(/\D/g, "");
+  }
+
+  function collectPaymentsForClient(name, phoneDigits) {
+    var nLow = normName(name);
+    var list = [];
+    var seen = {};
+
+    var pays = readJson(PAY_KEY, []);
+    if (Array.isArray(pays)) {
+      pays.forEach(function (p, i) {
+        var pk = String(p.k || "").toLowerCase();
+        var pn = normName(p.c || p.client || pk.split("|")[0]);
+        var pDig = digits(pk.split("|")[1] || p.phone || "");
+        var match = (nLow && pn === nLow) || (phoneDigits && pDig && pDig === phoneDigits);
+        if (!match) return;
+        var id = p.id || ("PAY-" + i);
+        if (seen[id]) return;
+        seen[id] = true;
+        list.push({
+          source: "ledger",
+          id: id,
+          amount: toNum(p.a || p.amount),
+          date: p.d || p.date || "Sana ko'rsatilmagan",
+          note: p.n || p.note || "Kirim"
+        });
+      });
+    }
+
+    var debts = readJson(DEBT_KEY, []);
+    if (Array.isArray(debts)) {
+      debts.forEach(function (c, ci) {
+        var cn = normName(c.name);
+        var cDig = digits(c.phone);
+        var match = (nLow && cn === nLow) || (phoneDigits && cDig && cDig === phoneDigits);
+        if (!match || !Array.isArray(c.payments)) return;
+        c.payments.forEach(function (p, pi) {
+          var id = p.id || ("DEB-" + ci + "-" + pi);
+          if (seen[id]) return;
+          seen[id] = true;
+          list.push({
+            source: "debts",
+            clientId: c.id,
+            id: id,
+            amount: toNum(p.amount),
+            date: p.date || "Sana ko'rsatilmagan",
+            note: p.note || "Kirim"
+          });
+        });
+      });
+    }
+
+    return list;
+  }
+
+  function deletePayment(item) {
+    if (item.source === "ledger") {
+      var pays = readJson(PAY_KEY, []);
+      var nextPays = pays.filter(function (p, i) {
+        return (p.id || ("PAY-" + i)) !== item.id;
+      });
+      writeJson(PAY_KEY, nextPays);
+    }
+
+    if (item.source === "debts") {
+      var debts = readJson(DEBT_KEY, []);
+      debts.forEach(function (c, ci) {
+        if (c.id !== item.clientId || !Array.isArray(c.payments)) return;
+        c.payments = c.payments.filter(function (p, pi) {
+          return (p.id || ("DEB-" + ci + "-" + pi)) !== item.id;
+        });
+      });
+      writeJson(DEBT_KEY, debts);
+    }
+  }
+
+  function syncDebtRow(name, phoneDigits, pays) {
+    var paidSum = pays.reduce(function (s, p) { return s + toNum(p.amount); }, 0);
+    var tables = document.querySelectorAll("table");
+    var totalRemain = 0;
+
+    for (var t = 0; t < tables.length; t++) {
+      var head = (tables[t].tHead ? tables[t].tHead.textContent : tables[t].textContent) || "";
+      if (head.indexOf("Mijoz ismi") === -1 || head.indexOf("Qarzdorligi") === -1) continue;
+
+      var trs = tables[t].querySelectorAll("tbody tr");
+      for (var i = 0; i < trs.length; i++) {
+        var tds = trs[i].querySelectorAll("td");
+        if (tds.length < 5) continue;
+        var rowName = normName(tds[0].textContent);
+        var rowDig = digits(tds[1].textContent);
+        var debtCell = tds[4];
+        var currentDebt = toNum(debtCell.textContent);
+
+        if ((name && rowName === name) || (phoneDigits && rowDig && rowDig === phoneDigits)) {
+          var ovMap = readJson(OVERRIDE_KEY, {});
+          var key = rowName + "|" + rowDig;
+          var base = Object.prototype.hasOwnProperty.call(ovMap, key)
+            ? toNum(ovMap[key]) + paidSum
+            : currentDebt;
+          var nextDebt = Math.max(0, base - paidSum);
+          ovMap[key] = nextDebt;
+          writeJson(OVERRIDE_KEY, ovMap);
+          debtCell.textContent = fmt(nextDebt);
+          currentDebt = nextDebt;
+        }
+        if (trs[i].style.display !== "none") totalRemain += currentDebt;
+      }
+    }
+
+    document.querySelectorAll("div,span,b,strong").forEach(function (el) {
+      if (el.children.length) return;
+      var txt = (el.textContent || "").trim();
+      if (/^Jami qarz:\s*/i.test(txt)) {
+        el.textContent = "Jami qarz: " + fmt(totalRemain);
+      }
+    });
+  }
+
+  function renderSearchPaymentRows() {
+    var outBox = document.getElementById("at-q-out");
+    if (!outBox || outBox.style.display === "none") return;
+
+    var picks = outBox.querySelectorAll("button[data-row]");
+    picks.forEach(function (btn) {
+      var text = btn.textContent || "";
+      var parts = text.split("•");
+      var name = normName(parts[0] || "");
+      var phoneDigits = digits(parts[1] || "");
+      var pays = collectPaymentsForClient(name, phoneDigits);
+
+      var oldPanel = btn.nextElementSibling;
+      if (oldPanel && oldPanel.classList && oldPanel.classList.contains(PANEL_CLASS)) {
+        oldPanel.remove();
+      }
+
+      var panel = document.createElement("div");
+      panel.className = PANEL_CLASS;
+      panel.style.cssText =
+        "background:#f8fafc;border-bottom:1px solid #cbd5e1;padding:8px 12px;" +
+        "font-family:'Segoe UI',Arial,sans-serif;font-size:12.5px;";
+
+      if (!pays.length) {
+        panel.innerHTML = "<div style='color:#64748b'>Kirim yozuvlari topilmadi</div>";
+      } else {
+        panel.innerHTML = pays.map(function (p, idx) {
+          return (
+            "<div style='display:flex;justify-content:space-between;align-items:center;" +
+            "gap:10px;padding:6px 8px;margin-bottom:5px;background:#fff;border:1px solid #e2e8f0;border-radius:7px'>" +
+            "<div style='color:#059669;font-weight:800'>Kirim: +" + esc(fmt(p.amount)) + "</div>" +
+            "<div style='color:#334155;font-weight:600'>Vaqt: " + esc(p.date) + "</div>" +
+            "<button type='button' data-del-idx='" + idx + "' style='padding:4px 10px;border:0;" +
+            "border-radius:6px;background:#dc2626;color:#fff;font-weight:700;cursor:pointer'>O'chirish</button>" +
+            "</div>"
+          );
+        }).join("");
+
+        panel.querySelectorAll("[data-del-idx]").forEach(function (delBtn) {
+          delBtn.onclick = function (ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            var idx = parseInt(delBtn.getAttribute("data-del-idx"), 10);
+            var item = pays[idx];
+            if (!item) return;
+            if (!confirm("Ushbu kirimni (" + fmt(item.amount) + ", " + item.date + ") o'chirasizmi?")) return;
+            deletePayment(item);
+            var remainingPays = collectPaymentsForClient(name, phoneDigits);
+            syncDebtRow(name, phoneDigits, remainingPays);
+            schedule();
+          };
+        });
+      }
+
+      btn.parentNode.insertBefore(panel, btn.nextSibling);
+    });
+  }
+
+  function schedule() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(function () {
+      rafId = 0;
+      renderSearchPaymentRows();
+    });
+  }
+
+  document.addEventListener("input", function () { setTimeout(schedule, 60); }, true);
+  document.addEventListener("click", function () { setTimeout(schedule, 150); }, true);
+  window.addEventListener("load", schedule);
+  schedule();
+})();
 
   </script>
 </body>
