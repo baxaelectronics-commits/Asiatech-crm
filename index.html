@@ -30625,6 +30625,333 @@
   window.addEventListener("load", schedule);
   schedule();
 })();
+(function () {
+  if (window.__asiatechCrmSearchLedgerV1) return;
+  window.__asiatechCrmSearchLedgerV1 = true;
+
+  var PAY_KEY = "asiatech_crm_payment_ledger_v1";
+  var BASE_KEY = "asiatech_crm_base_debt_v1";
+  var OVERRIDE_KEY = "asiatech_crm_debt_overrides_v1";
+  var BAR_ID = "at-crm-search-bar-v1";
+  var MODAL_ID = "at-crm-client-ledger-v1";
+  var rafId = 0;
+
+  function toNum(v) {
+    var n = parseInt(String(v || "").replace(/[^\d-]/g, ""), 10);
+    return isFinite(n) ? Math.max(0, n) : 0;
+  }
+
+  function fmt(n) {
+    return String(Math.max(0, Math.round(Number(n) || 0))).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function readJson(k, fb) {
+    try {
+      var raw = localStorage.getItem(k);
+      return raw ? JSON.parse(raw) : fb;
+    } catch (e) { return fb; }
+  }
+
+  function writeJson(k, v) {
+    try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {}
+  }
+
+  function normPhone(p) {
+    return String(p || "").replace(/\D/g, "");
+  }
+
+  function makeKey(name, phone) {
+    return (String(name || "").split("Kirim:")[0].trim() + "|" + normPhone(phone)).toLowerCase();
+  }
+
+  function nowStamp() {
+    var d = new Date();
+    var p = function (x) { return x < 10 ? "0" + x : "" + x; };
+    return p(d.getDate()) + "." + p(d.getMonth() + 1) + "." + d.getFullYear() + " " +
+           p(d.getHours()) + ":" + p(d.getMinutes());
+  }
+
+  function getClientPayments(key, name) {
+    var all = readJson(PAY_KEY, []);
+    var nLow = String(name || "").trim().toLowerCase();
+    return all.filter(function (p) {
+      if (p.k === key) return true;
+      var pn = String(p.c || p.client || (p.k || "").split("|")[0] || "").trim().toLowerCase();
+      return nLow && pn === nLow;
+    });
+  }
+
+  function openClientModal(client) {
+    var old = document.getElementById(MODAL_ID);
+    if (old) old.remove();
+
+    var modal = document.createElement("div");
+    modal.id = MODAL_ID;
+    modal.style.cssText =
+      "position:fixed;inset:0;z-index:2147483647;background:rgba(2,6,23,.74);" +
+      "display:flex;align-items:center;justify-content:center;padding:14px;font-family:'Segoe UI',Arial,sans-serif;";
+
+    function draw() {
+      var baseMap = readJson(BASE_KEY, {});
+      var ovMap = readJson(OVERRIDE_KEY, {});
+      var pays = getClientPayments(client.key, client.name);
+      var paidSum = pays.reduce(function (s, p) { return s + toNum(p.a); }, 0);
+
+      var baseDebt = toNum(baseMap[client.key]);
+      if (!baseDebt) {
+        baseDebt = client.initialDebt;
+        baseMap[client.key] = baseDebt;
+        writeJson(BASE_KEY, baseMap);
+      }
+
+      var remain = Math.max(0, baseDebt - paidSum);
+      var over = Math.max(0, paidSum - baseDebt);
+      var lastPay = pays[0] || null;
+
+      ovMap[client.key] = remain;
+      writeJson(OVERRIDE_KEY, ovMap);
+
+      if (client.debtCell) {
+        client.debtCell.textContent = fmt(remain);
+        client.debtCell.style.color = "#dc2626";
+        client.debtCell.style.fontWeight = "800";
+      }
+
+      var rowsHtml = pays.map(function (p, i) {
+        return "<tr style='border-bottom:1px solid #e2e8f0'>" +
+          "<td style='padding:7px'>" + (i + 1) + "</td>" +
+          "<td style='padding:7px;font-weight:700'>" + esc(p.d) + "</td>" +
+          "<td style='padding:7px'>" + esc(p.n || "Naqd pul") + "</td>" +
+          "<td style='padding:7px;text-align:right;color:#059669;font-weight:800'>-" + esc(fmt(p.a)) + "</td>" +
+          "<td style='padding:7px;text-align:right'>" +
+          "<button type='button' data-del='" + esc(p.id) + "' style='padding:4px 9px;border:0;border-radius:6px;background:#dc2626;color:#fff;font-weight:700;cursor:pointer'>O'chirish</button>" +
+          "</td></tr>";
+      }).join("");
+
+      modal.innerHTML =
+        "<div style='background:#fff;color:#0f172a;width:100%;max-width:740px;border-radius:12px;padding:16px;box-shadow:0 24px 60px rgba(0,0,0,.45)'>" +
+        "<div style='display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:10px;margin-bottom:12px'>" +
+        "<div><b style='font-size:17px'>" + esc(client.name) + "</b>" +
+        "<div style='font-size:12px;color:#475569'>Tel: " + esc(client.phone || "—") + " • Oxirgi to'lov: <b>" + esc(lastPay ? lastPay.d : "Hali yo'q") + "</b></div></div>" +
+        "<button type='button' id='cl-x' style='padding:6px 12px;border:1px solid #cbd5e1;border-radius:7px;background:#f8fafc;cursor:pointer'>Yopish</button>" +
+        "</div>" +
+
+        "<div style='display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px'>" +
+        "<div style='background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:9px 12px'>" +
+        "<div style='font-size:11px;color:#475569;font-weight:700'>Asosiy qarzi</div>" +
+        "<div style='font-size:15px;font-weight:900'>" + esc(fmt(baseDebt)) + "</div></div>" +
+        "<div style='background:#ecfdf5;border:1px solid #6ee7b7;border-radius:8px;padding:9px 12px'>" +
+        "<div style='font-size:11px;color:#065f46;font-weight:700'>Jami kirim qilgani</div>" +
+        "<div style='font-size:15px;font-weight:900;color:#059669'>" + esc(fmt(paidSum)) + "</div></div>" +
+        "<div style='background:#fef2f2;border:1.5px solid #ef4444;border-radius:8px;padding:9px 12px'>" +
+        "<div style='font-size:11px;color:#991b1b;font-weight:800'>Qolgan qarzi</div>" +
+        "<div style='font-size:16px;font-weight:900;color:#dc2626'>" + esc(fmt(remain)) +
+        (over > 0 ? "<div style='font-size:11px;color:#059669'>Ortiqcha: " + esc(fmt(over)) + "</div>" : "") +
+        "</div></div></div>" +
+
+        "<div style='display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px'>" +
+        "<input id='cl-amt' type='number' min='100' step='100' placeholder='Kirim summasi (masalan: 2000)' style='flex:1;min-width:170px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:7px' />" +
+        "<input id='cl-date' value='" + esc(nowStamp()) + "' style='width:155px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:7px' />" +
+        "<input id='cl-note' placeholder='Izoh (Naqd, Click...)' style='flex:1;min-width:130px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:7px' />" +
+        "<button type='button' id='cl-add' style='padding:8px 16px;border:0;border-radius:7px;background:#059669;color:#fff;font-weight:800;cursor:pointer'>Kirim qilish</button>" +
+        "</div>" +
+
+        "<div style='max-height:240px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px'>" +
+        "<table style='width:100%;border-collapse:collapse;font-size:12.5px'>" +
+        "<thead><tr style='background:#f8fafc'><th style='padding:7px'>№</th><th style='padding:7px;text-align:left'>Sana</th><th style='padding:7px;text-align:left'>Izoh</th><th style='padding:7px;text-align:right'>Kirim</th><th style='padding:7px;text-align:right'>Amal</th></tr></thead>" +
+        "<tbody>" + (rowsHtml || "<tr><td colspan='5' style='padding:12px;text-align:center;color:#64748b'>To'lovlar tarixi bo'sh</td></tr>") + "</tbody></table></div></div>";
+
+      modal.querySelector("#cl-x").onclick = function () { modal.remove(); syncTable(); };
+
+      modal.querySelector("#cl-add").onclick = function () {
+        var amt = toNum(modal.querySelector("#cl-amt").value);
+        var dt = String(modal.querySelector("#cl-date").value || nowStamp()).trim();
+        var note = String(modal.querySelector("#cl-note").value || "Naqd pul").trim();
+        if (!amt) { alert("Kirim summasini kiriting."); return; }
+
+        var all = readJson(PAY_KEY, []);
+        all.unshift({ id: "PAY-" + Date.now(), k: client.key, c: client.name, a: amt, n: note, d: dt });
+        writeJson(PAY_KEY, all);
+        draw();
+        syncTable();
+      };
+
+      modal.querySelectorAll("[data-del]").forEach(function (btn) {
+        btn.onclick = function () {
+          var id = btn.getAttribute("data-del");
+          if (!confirm("Ushbu to'lovni o'chirasizmi? Qolgan qarz qayta hisoblanadi.")) return;
+          var all = readJson(PAY_KEY, []).filter(function (p) { return p.id !== id; });
+          writeJson(PAY_KEY, all);
+          draw();
+          syncTable();
+        };
+      });
+    }
+
+    document.body.appendChild(modal);
+    draw();
+  }
+
+  function syncTable() {
+    var rows = Array.prototype.slice.call(document.querySelectorAll("table tbody tr"));
+    if (!rows.length) return;
+
+    var bar = document.getElementById(BAR_ID);
+    var query = bar && bar.querySelector("#at-crm-q") ? (bar.querySelector("#at-crm-q").value || "").trim().toLowerCase() : "";
+    var qDigits = normPhone(query);
+
+    var ovMap = readJson(OVERRIDE_KEY, {});
+    var clients = [];
+    var totalRemain = 0;
+
+    rows.forEach(function (tr) {
+      var tds = tr.querySelectorAll("td");
+      if (tds.length < 5) return;
+      var debtTxt = tds[4].textContent || "";
+      if (debtTxt.indexOf("so'm") === -1 && debtTxt.indexOf("so‘m") === -1) return;
+
+      var name = String(tds[0].textContent || "").split("Kirim:")[0].trim();
+      var phone = String((tds[1] && tds[1].textContent) || "").trim();
+      var phoneDigits = normPhone(phone);
+
+      // Rasmdagi ikkilangan manzil qatorlarini (telefoni bo'sh va 0 kun 0 soat) yashirish
+      var durTxt = (tds[3] && tds[3].textContent) || "";
+      if (!phoneDigits && durTxt.indexOf("0 kun") !== -1) {
+        tr.style.display = "none";
+        return;
+      }
+
+      var key = makeKey(name, phone);
+      var pays = getClientPayments(key, name);
+      var paidSum = pays.reduce(function (s, p) { return s + toNum(p.a); }, 0);
+      var rawCellNum = toNum(debtTxt);
+      var initialDebt = Object.prototype.hasOwnProperty.call(ovMap, key) ? (toNum(ovMap[key]) + paidSum) : rawCellNum;
+      var remain = Math.max(0, initialDebt - paidSum);
+
+      tds[4].textContent = fmt(remain);
+      tds[4].style.color = "#dc2626";
+      tds[4].style.fontWeight = "800";
+
+      var meta = tds[0].querySelector(".at-last-pay-meta");
+      if (!meta) {
+        meta = document.createElement("div");
+        meta.className = "at-last-pay-meta";
+        meta.style.cssText = "font-size:11.5px;color:#059669;margin-top:2px;font-weight:700;";
+        tds[0].appendChild(meta);
+      }
+      meta.textContent = pays.length
+        ? "Oxirgi to'lov: " + pays[0].d + " (" + fmt(paidSum) + ")"
+        : "To'lov hali yo'q";
+
+      var clientObj = {
+        key: key,
+        name: name,
+        phone: phone,
+        initialDebt: initialDebt,
+        debtCell: tds[4]
+      };
+      clients.push(clientObj);
+      totalRemain += remain;
+
+      var matches = !query ||
+        name.toLowerCase().indexOf(query) !== -1 ||
+        (qDigits && phoneDigits.indexOf(qDigits) !== -1);
+      tr.style.display = matches ? "" : "none";
+
+      if (!tr.dataset.atLedgerBound) {
+        tr.dataset.atLedgerBound = "1";
+        tr.style.cursor = "pointer";
+        tr.addEventListener("click", function (ev) {
+          var btn = ev.target && ev.target.closest ? ev.target.closest("button") : null;
+          if (btn && (btn.textContent || "").toLowerCase().indexOf("chek") !== -1) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          openClientModal(clientObj);
+        }, true);
+      }
+    });
+
+    if (!clients.length) return;
+
+    var mainTable = rows[0].closest("table");
+    if (mainTable && mainTable.parentNode && !bar) {
+      bar = document.createElement("div");
+      bar.id = BAR_ID;
+      bar.style.cssText =
+        "margin:10px 0 12px;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;" +
+        "font-family:'Segoe UI',Arial,sans-serif;position:relative;";
+      bar.innerHTML =
+        "<div style='display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between'>" +
+        "<input id='at-crm-q' placeholder='Ism yoki telefon raqami bilan qidiring...' style='flex:1;min-width:240px;padding:8px 12px;border:1px solid #94a3b8;border-radius:8px;font-size:13px' />" +
+        "<div id='at-crm-total-badge' style='font-size:13.5px;font-weight:900;color:#dc2626'></div>" +
+        "</div>" +
+        "<div id='at-crm-q-results' style='display:none;margin-top:8px;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden'></div>";
+      mainTable.parentNode.insertBefore(bar, mainTable);
+
+      var inp = bar.querySelector("#at-crm-q");
+      inp.addEventListener("input", function () { schedule(); });
+    }
+
+    var badge = document.getElementById("at-crm-total-badge");
+    if (badge) badge.textContent = "Jami qolgan qarz: " + fmt(totalRemain);
+
+    var resBox = document.getElementById("at-crm-q-results");
+    if (resBox) {
+      if (!query) {
+        resBox.style.display = "none";
+        resBox.innerHTML = "";
+      } else {
+        var hits = clients.filter(function (c) {
+          return c.name.toLowerCase().indexOf(query) !== -1 ||
+            (qDigits && normPhone(c.phone).indexOf(qDigits) !== -1);
+        }).slice(0, 8);
+
+        resBox.style.display = "block";
+        resBox.innerHTML = hits.length
+          ? hits.map(function (c, idx) {
+              var pList = getClientPayments(c.key, c.name);
+              var pSum = pList.reduce(function (s, p) { return s + toNum(p.a); }, 0);
+              var rem = Math.max(0, c.initialDebt - pSum);
+              return "<button type='button' data-pick='" + idx + "' style='width:100%;display:flex;justify-content:space-between;align-items:center;" +
+                "padding:8px 12px;border:0;border-bottom:1px solid #f1f5f9;background:#fff;cursor:pointer;text-align:left;font-size:13px'>" +
+                "<span><b>" + esc(c.name) + "</b> • " + esc(c.phone || "—") +
+                " <span style='color:#059669;font-size:11.5px'>(Oxirgi: " + esc(pList[0] ? pList[0].d : "yo'q") + ")</span></span>" +
+                "<b style='color:#dc2626'>" + esc(fmt(rem)) + "</b></button>";
+            }).join("")
+          : "<div style='padding:8px 12px;color:#64748b;font-size:12.5px'>Mijoz topilmadi</div>";
+
+        resBox.querySelectorAll("[data-pick]").forEach(function (btn) {
+          btn.onclick = function () {
+            var c = hits[parseInt(btn.getAttribute("data-pick"), 10)];
+            if (c) openClientModal(c);
+          };
+        });
+      }
+    }
+  }
+
+  function schedule() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(function () {
+      rafId = 0;
+      syncTable();
+    });
+  }
+
+  document.addEventListener("click", function (ev) {
+    if (ev.target && ev.target.closest && ev.target.closest("#" + MODAL_ID + ",#" + BAR_ID)) return;
+    setTimeout(schedule, 150);
+  }, true);
+  window.addEventListener("hashchange", schedule);
+  window.addEventListener("load", schedule);
+  schedule();
+})();
 
   </script>
 </body>
