@@ -30431,6 +30431,301 @@
   injectSavatPdfButtons();
   setInterval(injectSavatPdfButtons, 1000);
 })();
+(function () {
+  if (window.__asiatechSavatOrderPdfExact) return;
+  window.__asiatechSavatOrderPdfExact = true;
+
+  function esc(v) {
+    return String(v === undefined || v === null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function cleanText(el) {
+    return el ? String(el.textContent || "").replace(/\s+/g, " ").trim() : "";
+  }
+
+  function fmtNumSum(n) {
+    var num = parseFloat(String(n || 0).replace(/\s+/g, "").replace(/,/g, ".").replace(/[^\d.-]/g, ""));
+    if (!isFinite(num)) return "0 so'm";
+    return String(Math.round(num)).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function isPlaceholderProduct(name) {
+    var s = String(name || "").trim().toLowerCase();
+    return (
+      !s ||
+      s === "olgan mahsuloti" ||
+      s === "miqdori" ||
+      s === "narxi" ||
+      s === "jami" ||
+      /^buyurtma\s*(№|no\.?)?\s*[—-]?\s*tovari?$/i.test(s) ||
+      /^mahsulot nomi crm kartochkasida/i.test(s)
+    );
+  }
+
+  function parseSumFromText(txt) {
+    var m = String(txt || "").match(/([\d\s\u00a0]+(?:[.,]\d+)?)\s*so['’`]?m/i);
+    return m ? m[1].replace(/\u00a0/g, " ").trim() + " so'm" : "0 so'm";
+  }
+
+  function extractFromStorages(orderNo, clientName, dateHint) {
+    var stores = [];
+    try { stores.push(window.localStorage); } catch (e) {}
+    try { stores.push(window.sessionStorage); } catch (e) {}
+
+    var foundItems = [];
+    var orderNoLow = String(orderNo || "").toLowerCase();
+    var clientLow = String(clientName || "").toLowerCase();
+
+    function walk(node, depth, matchedParent) {
+      if (!node || depth > 6) return;
+      if (Array.isArray(node)) {
+        for (var i = 0; i < node.length; i++) walk(node[i], depth + 1, matchedParent);
+        return;
+      }
+      if (typeof node !== "object") return;
+
+      var blob = "";
+      try { blob = JSON.stringify(node).toLowerCase(); } catch (e) { blob = ""; }
+      var isMatch =
+        matchedParent ||
+        (orderNoLow && blob.indexOf(orderNoLow) !== -1) ||
+        (clientLow && clientLow.length >= 3 && blob.indexOf(clientLow) !== -1 && (!dateHint || blob.indexOf(dateHint) !== -1));
+
+      var listKeys = ["items", "products", "goods", "cart", "orderItems", "tovarlar", "lines", "rows", "positions"];
+      if (isMatch) {
+        for (var k = 0; k < listKeys.length; k++) {
+          var arr = node[listKeys[k]];
+          if (Array.isArray(arr) && arr.length) {
+            for (var j = 0; j < arr.length; j++) {
+              var it = arr[j];
+              if (!it || typeof it !== "object") continue;
+              var name =
+                it.name || it.title || it.productName || it.goodsName ||
+                it.tovar || it.tovarNomi || it.model || it.label || "";
+              if (isPlaceholderProduct(name)) continue;
+              var qty = parseFloat(it.qty || it.quantity || it.count || it.soni || 1) || 1;
+              var price = parseFloat(it.price || it.salePrice || it.unitPrice || it.narxi || 0) || 0;
+              var total = parseFloat(it.total || it.sum || it.amount || it.jami || qty * price) || qty * price;
+              foundItems.push({
+                name: String(name).trim(),
+                qty: (it.unit || it.birlik) ? qty + " " + it.unit : qty + " dona",
+                price: fmtNumSum(price),
+                total: fmtNumSum(total)
+              });
+            }
+          }
+        }
+      }
+
+      if (!foundItems.length) {
+        var keys = Object.keys(node);
+        for (var m = 0; m < keys.length; m++) {
+          walk(node[keys[m]], depth + 1, isMatch);
+          if (foundItems.length) break;
+        }
+      }
+    }
+
+    for (var s = 0; s < stores.length; s++) {
+      var st = stores[s];
+      for (var i = 0; i < st.length; i++) {
+        var key = st.key(i);
+        if (!key || /contract|shartnoma|face|auth|token/i.test(key)) continue;
+        try {
+          var parsed = JSON.parse(st.getItem(key) || "null");
+          walk(parsed, 0, false);
+          if (foundItems.length) return foundItems;
+        } catch (e) {}
+      }
+    }
+    return [];
+  }
+
+  function extractCardInfo(card) {
+    var allTxt = cleanText(card);
+    var header = card.querySelector("div");
+    var rawHeader = cleanText(header)
+      .replace(/PDF\s*Nakladnoy/gi, "")
+      .replace(/Mahsulot\s*kiritib\s*PDF/gi, "")
+      .replace(/Summa:.*$/i, "")
+      .trim();
+
+    var sumPart = (allTxt.match(/Summa:\s*[^|]+/i) || [""])[0];
+    var paidPart = (allTxt.match(/To['’`]?langan:\s*[^|]+/i) || [""])[0];
+
+    var noMatch = rawHeader.match(/(?:№|No\.?)\s*([A-Za-z0-9_-]+)/i);
+    var orderNo = noMatch ? noMatch[1] : "";
+    var dateMatch = rawHeader.match(/(\d{2}\.\d{2}\.\d{4})/);
+    var dateHint = dateMatch ? dateMatch[1].toLowerCase() : "";
+    var clientName = rawHeader
+      .replace(/^(?:№|No\.?)\s*[A-Za-z0-9_-]*\s*[—-]?\s*/i, "")
+      .split("(")[0]
+      .trim();
+
+    var items = [];
+    var rows = card.querySelectorAll("table tbody tr, table tr");
+    for (var i = 0; i < rows.length; i++) {
+      var cells = rows[i].querySelectorAll("td");
+      if (cells.length >= 2) {
+        var name = cleanText(cells[0]);
+        if (isPlaceholderProduct(name)) continue;
+        items.push({
+          name: name,
+          qty: cleanText(cells[1]) || "1 dona",
+          price: cleanText(cells[2]) || parseSumFromText(sumPart),
+          total: cleanText(cells[3]) || cleanText(cells[2]) || parseSumFromText(sumPart)
+        });
+      }
+    }
+
+    if (!items.length) {
+      items = extractFromStorages(orderNo, clientName, dateHint);
+    }
+
+    return {
+      orderNo: orderNo,
+      clientName: clientName || "Mijoz",
+      titleLine: rawHeader || "Mijoz buyurtmasi",
+      sumText: parseSumFromText(sumPart),
+      paidText: parseSumFromText(paidPart),
+      items: items
+    };
+  }
+
+  function openPdfDoc(info, docTitle) {
+    var w = window.open("", "_blank", "width=960,height=980");
+    if (!w) {
+      alert("Brauzerda yangi oynaga ruxsat bering (Pop-up bloklangan).");
+      return;
+    }
+
+    var now = new Date();
+    var stamp =
+      String(now.getDate()).padStart(2, "0") + "." +
+      String(now.getMonth() + 1).padStart(2, "0") + "." +
+      now.getFullYear() + " " +
+      String(now.getHours()).padStart(2, "0") + ":" +
+      String(now.getMinutes()).padStart(2, "0");
+
+    var list = Array.isArray(info) ? info : [info];
+    var blocks = list.map(function (ord, idx) {
+      var rowsHtml = (ord.items || []).map(function (it, i) {
+        return (
+          "<tr>" +
+          "<td style='padding:6px 8px;border:1px solid #cbd5e1;text-align:center;'>" + (i + 1) + "</td>" +
+          "<td style='padding:6px 8px;border:1px solid #cbd5e1;font-weight:700;'>" + esc(it.name) + "</td>" +
+          "<td style='padding:6px 8px;border:1px solid #cbd5e1;text-align:center;'>" + esc(it.qty) + "</td>" +
+          "<td style='padding:6px 8px;border:1px solid #cbd5e1;text-align:right;'>" + esc(it.price) + "</td>" +
+          "<td style='padding:6px 8px;border:1px solid #cbd5e1;text-align:right;font-weight:700;'>" + esc(it.total) + "</td>" +
+          "</tr>"
+        );
+      }).join("");
+
+      return (
+        "<div style='border:1.5px solid #0f172a;border-radius:8px;padding:14px;margin-bottom:16px;page-break-inside:avoid;'>" +
+        "<div style='display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #cbd5e1;padding-bottom:8px;margin-bottom:10px;gap:10px;flex-wrap:wrap;'>" +
+        "<div style='font-size:13.5px;font-weight:800;'>" + (idx + 1) + ". " + esc(ord.titleLine) + "</div>" +
+        "<div style='font-size:12.5px;'>Summa: <b>" + esc(ord.sumText) + "</b> | To'langan: <b style='color:#059669;'>" + esc(ord.paidText) + "</b></div>" +
+        "</div>" +
+        "<table style='width:100%;border-collapse:collapse;font-size:12.5px;'>" +
+        "<thead><tr style='background:#f1f5f9;'>" +
+        "<th style='padding:6px 8px;border:1px solid #cbd5e1;width:36px;'>№</th>" +
+        "<th style='padding:6px 8px;border:1px solid #cbd5e1;text-align:left;'>Olgan mahsuloti</th>" +
+        "<th style='padding:6px 8px;border:1px solid #cbd5e1;width:95px;'>Miqdori</th>" +
+        "<th style='padding:6px 8px;border:1px solid #cbd5e1;width:120px;text-align:right;'>Narxi</th>" +
+        "<th style='padding:6px 8px;border:1px solid #cbd5e1;width:130px;text-align:right;'>Jami</th>" +
+        "</tr></thead><tbody>" + rowsHtml + "</tbody></table>" +
+        "</div>"
+      );
+    }).join("");
+
+    w.document.open();
+    w.document.write(
+      "<!DOCTYPE html><html><head><meta charset='utf-8'><title>" + esc(docTitle) + "</title>" +
+      "<style>@page{size:A4;margin:12mm;}body{font-family:'Segoe UI',Arial,sans-serif;padding:18px;color:#0f172a;background:#fff;}@media print{.no-print{display:none !important;}body{padding:0;}}</style></head><body>" +
+      "<div class='no-print' style='display:flex;justify-content:space-between;align-items:center;background:#0f172a;color:#fff;padding:10px 16px;border-radius:8px;margin-bottom:14px;'>" +
+      "<span><b>" + esc(docTitle) + "</b></span>" +
+      "<button onclick='window.print()' style='padding:8px 18px;background:#10b981;color:#0f172a;border:0;border-radius:6px;font-weight:800;cursor:pointer;'>PDF saqlash / Chop etish</button>" +
+      "</div>" +
+      "<div style='text-align:center;border-bottom:2px solid #0f172a;padding-bottom:10px;margin-bottom:16px;'>" +
+      "<div style='font-size:12px;font-weight:700;color:#475569;'>ASIAELECTRONICS TECHNOLOGY COMPANY</div>" +
+      "<h2 style='margin:4px 0;font-size:19px;'>" + esc(docTitle) + "</h2>" +
+      "<div style='font-size:12px;color:#334155;'>Uzun tumani, Surxondaryo viloyati | Chop etilgan: <b>" + esc(stamp) + "</b></div>" +
+      "</div>" +
+      blocks +
+      "<div style='display:flex;justify-content:space-between;margin-top:26px;font-size:12.5px;'>" +
+      "<div style='border-top:1px solid #0f172a;padding-top:6px;width:42%;'>Berdi (Ombor / Sotuvchi): _______________</div>" +
+      "<div style='border-top:1px solid #0f172a;padding-top:6px;width:42%;text-align:right;'>Oldi (Mijoz imzosi): _______________</div>" +
+      "</div></body></html>"
+    );
+    w.document.close();
+    w.focus();
+  }
+
+  function promptAndPrint(info) {
+    if (info.items && info.items.length) {
+      openPdfDoc(info, "MIJOZ BUYURTMASI (NAKLADNOY) — " + info.clientName);
+      return;
+    }
+    var prodName = window.prompt(
+      info.titleLine + " uchun mijoz olgan mahsulot nomini kiriting (masalan: Hikvision 4MP kamera):",
+      ""
+    );
+    if (!prodName || !prodName.trim()) return;
+    var qty = window.prompt("Miqdorini kiriting:", "1 dona") || "1 dona";
+    info.items = [{
+      name: prodName.trim(),
+      qty: qty.trim(),
+      price: info.sumText,
+      total: info.sumText
+    }];
+    openPdfDoc(info, "MIJOZ BUYURTMASI (NAKLADNOY) — " + info.clientName);
+  }
+
+  function injectButtons() {
+    var bodyTxt = document.body ? document.body.textContent || "" : "";
+    if (bodyTxt.indexOf("Mijozlar buyurtmalari") === -1) return;
+
+    var tables = document.querySelectorAll("table");
+    for (var i = 0; i < tables.length; i++) {
+      var tbl = tables[i];
+      if ((tbl.textContent || "").indexOf("Olgan mahsuloti") === -1) continue;
+
+      var card = tbl.parentElement;
+      while (card && card !== document.body && (card.textContent || "").indexOf("Summa:") === -1) {
+        card = card.parentElement;
+      }
+      if (!card || card === document.body || card.dataset.atSavatPdfExact === "1") continue;
+      card.dataset.atSavatPdfExact = "1";
+
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = "PDF Nakladnoy";
+      btn.style.cssText =
+        "margin-left:10px;padding:5px 12px;border:0;border-radius:6px;" +
+        "background:#0284c7;color:#fff;font-size:12px;font-weight:700;cursor:pointer;vertical-align:middle;";
+
+      (function (targetCard) {
+        btn.onclick = function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          promptAndPrint(extractCardInfo(targetCard));
+        };
+      })(card);
+
+      var topBar = card.querySelector("div");
+      if (topBar) topBar.appendChild(btn);
+      else card.insertBefore(btn, card.firstChild);
+    }
+  }
+
+  injectButtons();
+  setInterval(injectButtons, 1000);
+})();
 
   </script>
 </body>
