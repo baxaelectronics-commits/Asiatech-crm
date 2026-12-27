@@ -31096,6 +31096,142 @@
   window.addEventListener("load", schedule);
   schedule();
 })();
+(function () {
+  if (window.__asiatechCrmSearchCleanV3) return;
+  window.__asiatechCrmSearchCleanV3 = true;
+
+  var BOX_ID = "at-crm-search-clean-v3";
+  var rafId = 0;
+
+  function digits(s) {
+    return String(s || "").replace(/\D/g, "");
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function getDebtTable() {
+    var tables = document.querySelectorAll("table");
+    for (var i = 0; i < tables.length; i++) {
+      var t = tables[i];
+      var txt = (t.tHead ? t.tHead.textContent : t.textContent) || "";
+      if (txt.indexOf("Mijoz ismi") !== -1 && txt.indexOf("Qarzdorligi") !== -1) {
+        return t;
+      }
+    }
+    return null;
+  }
+
+  function runSearch() {
+    var table = getDebtTable();
+    if (!table || !table.parentNode) return;
+
+    var box = document.getElementById(BOX_ID);
+    if (!box) {
+      box = document.createElement("div");
+      box.id = BOX_ID;
+      box.style.cssText =
+        "display:block;margin:10px 0 12px;padding:10px 12px;background:#fff;" +
+        "border:1.5px solid #0284c7;border-radius:10px;position:relative;z-index:50;";
+      box.innerHTML =
+        "<div style='display:flex;gap:8px;align-items:center;flex-wrap:wrap'>" +
+        "<b style='font-size:13px;color:#0f172a'>Qidiruv:</b>" +
+        "<input id='at-crm-q-inp' type='search' autocomplete='off' placeholder='Mijoz ismi yoki telefon raqami...' " +
+        "style='flex:1;min-width:220px;padding:8px 12px;border:1px solid #94a3b8;border-radius:8px;font-size:13px;color:#0f172a;background:#fff' />" +
+        "<button id='at-crm-q-clr' type='button' style='padding:8px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;color:#0f172a;font-weight:700;cursor:pointer'>Tozalash</button>" +
+        "</div>" +
+        "<div id='at-crm-q-res' style='display:none;margin-top:8px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;overflow:hidden'></div>";
+
+      table.parentNode.insertBefore(box, table);
+
+      box.querySelector("#at-crm-q-inp").addEventListener("input", schedule);
+      box.querySelector("#at-crm-q-clr").addEventListener("click", function () {
+        box.querySelector("#at-crm-q-inp").value = "";
+        schedule();
+      });
+    } else if (box.nextSibling !== table) {
+      table.parentNode.insertBefore(box, table);
+    }
+
+    var inp = box.querySelector("#at-crm-q-inp");
+    var res = box.querySelector("#at-crm-q-res");
+    var q = (inp.value || "").trim().toLowerCase();
+    var qDig = digits(q);
+
+    var trs = table.querySelectorAll("tbody tr");
+    var hits = [];
+
+    for (var i = 0; i < trs.length; i++) {
+      var tr = trs[i];
+      var tds = tr.querySelectorAll("td");
+      if (tds.length < 5) continue;
+
+      var name = (tds[0].textContent || "").split("To'lov hali yo'q")[0].split("Oxirgi to'lov:")[0].trim();
+      var phone = (tds[1].textContent || "").trim();
+      var debt = (tds[4].textContent || "").trim();
+
+      var ok =
+        !q ||
+        name.toLowerCase().indexOf(q) !== -1 ||
+        (qDig && digits(phone).indexOf(qDig) !== -1);
+
+      tr.style.display = ok ? "" : "none";
+      if (ok) hits.push({ tr: tr, name: name, phone: phone, debt: debt });
+    }
+
+    if (!q) {
+      res.style.display = "none";
+      res.innerHTML = "";
+      return;
+    }
+
+    res.style.display = "block";
+    if (!hits.length) {
+      res.innerHTML = "<div style='padding:8px 12px;color:#64748b;font-size:13px'>Mijoz topilmadi</div>";
+      return;
+    }
+
+    res.innerHTML = hits.slice(0, 8).map(function (h, idx) {
+      return (
+        "<button type='button' data-i='" + idx + "' style='width:100%;display:flex;justify-content:space-between;" +
+        "align-items:center;padding:8px 12px;border:0;border-bottom:1px solid #e2e8f0;background:#fff;cursor:pointer;text-align:left;font-size:13px'>" +
+        "<span><b>" + esc(h.name) + "</b> • " + esc(h.phone || "—") + "</span>" +
+        "<b style='color:#dc2626'>" + esc(h.debt) + "</b></button>"
+      );
+    }).join("");
+
+    res.querySelectorAll("[data-i]").forEach(function (btn) {
+      btn.onclick = function () {
+        var item = hits[parseInt(btn.getAttribute("data-i"), 10)];
+        if (!item) return;
+        var payBtn = item.tr.querySelector("button");
+        if (payBtn) payBtn.click();
+        else item.tr.click();
+      };
+    });
+  }
+
+  function schedule() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(function () {
+      rafId = 0;
+      runSearch();
+    });
+  }
+
+  document.addEventListener("click", function (ev) {
+    if (ev.target && ev.target.closest && ev.target.closest("#" + BOX_ID)) return;
+    setTimeout(schedule, 150);
+  }, true);
+  window.addEventListener("hashchange", schedule);
+  window.addEventListener("load", schedule);
+  schedule();
+})();
 
   </script>
 </body>
