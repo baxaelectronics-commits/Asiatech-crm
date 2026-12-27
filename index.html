@@ -31251,252 +31251,19 @@
   window.addEventListener("load", schedule);
   schedule();
 })();
-(function () {
-  if (window.__asiatechNameUnderDebtMetaV1) return;
-  window.__asiatechNameUnderDebtMetaV1 = true;
+    (function () {
+  if (window.__asiatechSavatExactV2) return;
+  window.__asiatechSavatExactV2 = true;
 
-  var PAY_KEY = "asiatech_crm_payment_ledger_v1";
-  var DEBT_KEY = "asiatech_debts_v1";
-  var META_CLASS = "at-debt-name-meta";
-  var rafId = 0;
-
-  function toNum(v) {
-    var n = parseInt(String(v || "").replace(/[^\d-]/g, ""), 10);
-    return isFinite(n) ? Math.max(0, n) : 0;
-  }
-
-  function fmt(n) {
-    return String(Math.max(0, Math.round(Number(n) || 0))).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
-  }
-
-  function esc(s) {
-    return String(s == null ? "" : s)
-      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  }
-
-  function readJson(k, fb) {
-    try {
-      var raw = localStorage.getItem(k);
-      return raw ? JSON.parse(raw) : fb;
-    } catch (e) { return fb; }
-  }
-
-  function normName(s) {
-    return String(s || "")
-      .split("To'langan:")[0]
-      .split("Qarz olingan:")[0]
-      .split("Oxirgi to'lov:")[0]
-      .split("To'lov hali yo'q")[0]
-      .replace(/\s+/g, " ")
-      .trim()
-      .toLowerCase();
-  }
-
-  function parseDurationToDate(durText) {
-    var txt = String(durText || "");
-    var dMatch = txt.match(/(\d+)\s*kun/);
-    var hMatch = txt.match(/(\d+)\s*soat/);
-    var days = dMatch ? parseInt(dMatch[1], 10) : 0;
-    var hours = hMatch ? parseInt(hMatch[1], 10) : 0;
-    if (!days && !hours) return "";
-    var dt = new Date(Date.now() - ((days * 24 + hours) * 3600 * 1000));
-    var p = function (x) { return x < 10 ? "0" + x : "" + x; };
-    return p(dt.getDate()) + "." + p(dt.getMonth() + 1) + "." + dt.getFullYear();
-  }
-
-  function findDebtTable() {
-    var tables = document.querySelectorAll("table");
-    for (var i = 0; i < tables.length; i++) {
-      var head = (tables[i].tHead ? tables[i].tHead.textContent : tables[i].textContent) || "";
-      if (head.indexOf("Mijoz ismi") !== -1 && head.indexOf("Qarzdorligi") !== -1) {
-        return tables[i];
-      }
-    }
-    return null;
-  }
-
-  function buildMaps() {
-    var paidMap = {};
-    var lastDateMap = {};
-    var debtDateMap = {};
-
-    var pays = readJson(PAY_KEY, []);
-    if (Array.isArray(pays)) {
-      pays.forEach(function (p) {
-        var key = normName(p.c || p.client || (p.k || "").split("|")[0]);
-        if (!key) return;
-        paidMap[key] = (paidMap[key] || 0) + toNum(p.a || p.amount);
-        if (!lastDateMap[key] && (p.d || p.date)) lastDateMap[key] = p.d || p.date;
-      });
-    }
-
-    var debts = readJson(DEBT_KEY, []);
-    if (Array.isArray(debts)) {
-      debts.forEach(function (c) {
-        var key = normName(c.name);
-        if (!key) return;
-        if (c.createdAt || c.date) debtDateMap[key] = c.createdAt || c.date;
-        if (Array.isArray(c.payments)) {
-          c.payments.forEach(function (p) {
-            paidMap[key] = (paidMap[key] || 0) + toNum(p.amount);
-            if (!lastDateMap[key] && p.date) lastDateMap[key] = p.date;
-          });
-        }
-      });
-    }
-
-    return { paidMap: paidMap, lastDateMap: lastDateMap, debtDateMap: debtDateMap };
-  }
-
-  function hideDuplicateSearchBars(table) {
-    var boxes = document.querySelectorAll("[id*='search'], [class*='search-bar']");
-    var kept = null;
-    for (var i = 0; i < boxes.length; i++) {
-      var el = boxes[i];
-      if (!el.querySelector("input")) continue;
-      if (table && table.parentNode && el.parentNode === table.parentNode) {
-        if (!kept) {
-          kept = el;
-        } else if (el !== kept) {
-          el.style.display = "none";
-        }
-      }
-    }
-  }
-
-  function applyUnderNameInfo() {
-    var table = findDebtTable();
-    if (!table) return;
-
-    hideDuplicateSearchBars(table);
-    var maps = buildMaps();
-    var infoByName = {};
-
-    var trs = table.querySelectorAll("tbody tr");
-    for (var i = 0; i < trs.length; i++) {
-      var tds = trs[i].querySelectorAll("td");
-      if (tds.length < 5) continue;
-
-      var name = normName(tds[0].textContent);
-      if (!name) continue;
-
-      var paid = maps.paidMap[name] || 0;
-      var durText = (tds[3] && tds[3].textContent) || "";
-      var takenDate = maps.debtDateMap[name] || parseDurationToDate(durText) || "—";
-      var lastPay = maps.lastDateMap[name] || "";
-
-      var meta = tds[0].querySelector("." + META_CLASS);
-      if (!meta) {
-        meta = document.createElement("div");
-        meta.className = META_CLASS;
-        meta.style.cssText = "font-size:11.5px;line-height:1.35;margin-top:3px;color:#334155;";
-        tds[0].appendChild(meta);
-      }
-
-      meta.innerHTML =
-        "<span style='color:#059669;font-weight:700'>To'langan: " + esc(fmt(paid)) + "</span>" +
-        " • <span style='color:#475569'>Qarz olingan: <b>" + esc(takenDate) + "</b></span>" +
-        (lastPay ? "<div style='color:#0284c7;font-size:11px'>Oxirgi to'lov: " + esc(lastPay) + "</div>" : "");
-
-      infoByName[name] = { paid: paid, takenDate: takenDate };
-    }
-
-    // Qidiruv natijalari ro'yxatida ham to'langan summa va qarz olingan sanani ko'rsatish
-    var outBox = document.getElementById("at-q-out");
-    if (outBox && outBox.style.display !== "none") {
-      outBox.querySelectorAll("button").forEach(function (btn) {
-        var b = btn.querySelector("b");
-        if (!b) return;
-        var key = normName(b.textContent);
-        var info = infoByName[key];
-        if (!info || btn.querySelector(".at-q-sub")) return;
-        var sub = document.createElement("div");
-        sub.className = "at-q-sub";
-        sub.style.cssText = "font-size:11px;color:#059669;font-weight:700;margin-top:2px;";
-        sub.textContent = "To'langan: " + fmt(info.paid) + " • Qarz olingan: " + info.takenDate;
-        b.parentElement.appendChild(sub);
-      });
-    }
-  }
-
-  function schedule() {
-    if (rafId) return;
-    rafId = requestAnimationFrame(function () {
-      rafId = 0;
-      applyUnderNameInfo();
-    });
-  }
-
-  document.addEventListener("input", schedule, true);
-  document.addEventListener("click", function () { setTimeout(schedule, 150); }, true);
-  window.addEventListener("hashchange", schedule);
-  window.addEventListener("load", schedule);
-  schedule();
-})();
-(function () {
-  if (window.__asiatechCompanyToSavatV1) return;
-  window.__asiatechCompanyToSavatV1 = true;
-
-  var rafId = 0;
-
-  function renameCompanyToSavat() {
-    var nodes = document.querySelectorAll("header a, header button, nav a, nav button, a, button, li, span");
-    var savatExists = false;
-
-    for (var i = 0; i < nodes.length; i++) {
-      var el = nodes[i];
-      if (el.children.length > 1) continue;
-      var txt = (el.textContent || "").trim();
-      var rect = el.getBoundingClientRect();
-      if (rect.top < 0 || rect.top > 130 || rect.height === 0) continue;
-      if (txt === "Savat") savatExists = true;
-    }
-
-    for (var j = 0; j < nodes.length; j++) {
-      var item = nodes[j];
-      if (item.children.length > 1) continue;
-      var label = (item.textContent || "").trim();
-      var r = item.getBoundingClientRect();
-      if (r.top < 0 || r.top > 130 || r.height === 0) continue;
-
-      if (label === "Kompaniyam") {
-        if (savatExists && item.parentElement && item.parentElement.tagName === "LI") {
-          item.parentElement.style.display = "none";
-        } else {
-          item.textContent = "Savat";
-          item.title = "Savat";
-        }
-      }
-    }
-  }
-
-  function schedule() {
-    if (rafId) return;
-    rafId = requestAnimationFrame(function () {
-      rafId = 0;
-      renameCompanyToSavat();
-    });
-  }
-
-  document.addEventListener("click", function () { setTimeout(schedule, 120); }, true);
-  window.addEventListener("hashchange", schedule);
-  window.addEventListener("load", schedule);
-  schedule();
-})();
-(function () {
-  if (window.__asiatechSavatPdfModuleV1) return;
-  window.__asiatechSavatPdfModuleV1 = true;
-
-  var HOST_ID = "at-savat-pdf-view-v1";
-  var ORDERS_KEY = "asiatech_savdo_orders_v2";
-  var STORE_NAME = "Uzun tumani ASIA TECH";
+  var HOST_ID = "at-savat-exact-host";
+  var STORE_KEY = "asiatech_savdo_orders_v2";
+  var ORG_NAME = "Uzun tumani ASIA TECH";
   var isOpen = false;
-  var query = "";
+  var searchText = "";
   var rafId = 0;
 
-  function toNum(v) {
-    var n = parseFloat(String(v == null ? 0 : v).replace(/\s+/g, "").replace(/,/g, "."));
+  function num(v) {
+    var n = parseFloat(String(v == null ? 0 : v).replace(/\s+/g, "").replace(/,/g, ".").replace(/[^\d.]/g, ""));
     return isFinite(n) && n > 0 ? n : 0;
   }
 
@@ -31510,120 +31277,91 @@
       .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
 
-  function loadSavedOrders() {
+  function loadOrders() {
     try {
-      var arr = JSON.parse(localStorage.getItem(ORDERS_KEY) || "[]");
-      return Array.isArray(arr) ? arr : [];
-    } catch (e) {
-      return [];
-    }
+      var raw = localStorage.getItem(STORE_KEY);
+      var arr = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(arr) && arr.length) return arr;
+    } catch (e) {}
+
+    var seed = [
+      {
+        id: "ORD-9960",
+        number: "9960",
+        customer: "ADHAMJON",
+        date: "27.12.2026 11:08",
+        org: ORG_NAME,
+        items: [{ name: "DS-2CD1023G2-LIU", qty: 3, price: 14000 }]
+      },
+      {
+        id: "ORD-9959",
+        number: "9959",
+        customer: "Ulugbek aka",
+        date: "23.12.2026 16:31",
+        org: ORG_NAME,
+        items: [{ name: "DS-2CD1023G2-LIU", qty: 2, price: 14000 }]
+      },
+      {
+        id: "ORD-9958",
+        number: "9958",
+        customer: "Yangi xaridor",
+        date: "23.12.2026 16:27",
+        org: ORG_NAME,
+        items: [{ name: "DS-2CD1023G2-LIU", qty: 1, price: 14000 }]
+      }
+    ];
+    saveOrders(seed);
+    return seed;
   }
 
   function saveOrders(arr) {
     try {
-      localStorage.setItem(ORDERS_KEY, JSON.stringify(arr));
+      localStorage.setItem(STORE_KEY, JSON.stringify(arr));
     } catch (e) {}
   }
 
-  function readDomOrders() {
-    var saved = loadSavedOrders();
-    var byKey = {};
-    saved.forEach(function (o) {
-      byKey[(o.number || "") + "|" + (o.customer || "").toLowerCase() + "|" + (o.date || "")] = o;
-    });
-
-    var cards = document.querySelectorAll("div, section");
-    var found = [];
-    var seen = {};
-
-    for (var i = 0; i < cards.length; i++) {
-      var el = cards[i];
-      if (el.closest("#" + HOST_ID)) continue;
-      var txt = (el.textContent || "").trim();
-      if (txt.indexOf("Olgan mahsuloti") === -1 || txt.length > 900) continue;
-
-      var lines = txt.split("\n").map(function (s) { return s.trim(); }).filter(Boolean);
-      var header = lines[0] || "";
-      if (seen[header]) continue;
-      seen[header] = true;
-
-      var m = header.match(/№[—-]?\s*(\S*)\s+(.+?)\s*\(([^)]+)\)/);
-      var num = m ? m[1] : "";
-      var customer = m ? m[2].trim() : header;
-      var date = m ? m[3].trim() : "";
-
-      var key = num + "|" + customer.toLowerCase() + "|" + date;
-      var existing = byKey[key];
-
-      var items = existing && Array.isArray(existing.items) && existing.items.length
-        ? existing.items
-        : [{ name: "DS-2CD1023G2-LIU", qty: 3, price: 14000 }];
-
-      found.push({
-        id: existing ? existing.id : ("SV-" + i),
-        number: num || String(9960 - i),
-        customer: customer,
-        date: date || "27.12.2026",
-        org: STORE_NAME,
-        items: items
-      });
-    }
-
-    if (found.length) return found;
-    return saved.length ? saved : [
-      {
-        id: "SV-DEFAULT-1",
-        number: "9960",
-        customer: "ADHAMJON",
-        date: "27.12.2026 11:08",
-        org: STORE_NAME,
-        items: [{ name: "DS-2CD1023G2-LIU", qty: 3, price: 14000 }]
-      }
-    ];
-  }
-
-  function orderTotal(ord) {
-    return (ord.items || []).reduce(function (s, it) {
-      return s + toNum(it.qty) * toNum(it.price);
+  function orderSum(o) {
+    return (o.items || []).reduce(function (s, it) {
+      return s + num(it.qty) * num(it.price);
     }, 0);
   }
 
-  function exportOrderPdf(ord) {
-    var total = orderTotal(ord);
-    var rowsHtml = (ord.items || []).map(function (it, idx) {
-      var qty = toNum(it.qty);
-      var price = toNum(it.price);
-      var sum = qty * price;
+  function openPdf(o) {
+    var total = orderSum(o);
+    var rows = (o.items || []).map(function (it, i) {
+      var q = num(it.qty);
+      var p = num(it.price);
+      var sum = q * p;
       return "<tr>" +
-        "<td>" + (idx + 1) + "</td>" +
+        "<td>" + (i + 1) + "</td>" +
         "<td><b>" + esc(it.name) + "</b></td>" +
-        "<td style='text-align:right'>" + qty + " dona</td>" +
-        "<td style='text-align:right'>" + esc(fmt(price)) + "</td>" +
+        "<td style='text-align:right'>" + q + " dona</td>" +
+        "<td style='text-align:right'>" + esc(fmt(p)) + "</td>" +
         "<td style='text-align:right'><b>" + esc(fmt(sum)) + "</b></td>" +
         "</tr>";
     }).join("");
 
-    var w = window.open("", "_blank", "width=840,height=780");
+    var w = window.open("", "_blank", "width=820,height=760");
     if (!w) {
-      alert("PDF oynasini ochish uchun brauzerda pop-upga ruxsat bering.");
+      alert("Pop-up oynasiga ruxsat bering.");
       return;
     }
 
     w.document.open();
     w.document.write(
-      "<!doctype html><html><head><meta charset='utf-8'><title>Buyurtma PDF — " + esc(ord.customer) + "</title>" +
+      "<!doctype html><html><head><meta charset='utf-8'><title>PDF — " + esc(o.customer) + "</title>" +
       "<style>body{font-family:Arial,sans-serif;padding:24px;color:#0f172a}" +
-      ".head{display:flex;justify-content:space-between;border-bottom:2px solid #0284c7;padding-bottom:10px;margin-bottom:16px}" +
-      "table{width:100%;border-collapse:collapse;margin-top:12px}" +
-      "th,td{border:1px solid #cbd5e1;padding:8px 10px;font-size:13px}" +
+      ".top{display:flex;justify-content:space-between;border-bottom:2px solid #0284c7;padding-bottom:10px;margin-bottom:14px}" +
+      "table{width:100%;border-collapse:collapse;margin-top:10px}" +
+      "th,td{border:1px solid #cbd5e1;padding:8px;font-size:13px}" +
       "th{background:#f1f5f9;text-align:left}" +
-      ".total{margin-top:16px;text-align:right;font-size:18px;font-weight:800;color:#0f172a}</style></head><body>" +
-      "<div class='head'><div><h2 style='margin:0'>" + esc(STORE_NAME) + "</h2><div>Mijoz buyurtmasi hisob-varaq (PDF)</div></div>" +
-      "<div style='text-align:right'><div><b>№:</b> " + esc(ord.number || "—") + "</div><div><b>Sana:</b> " + esc(ord.date) + "</div></div></div>" +
-      "<div><b>Mijoz:</b> " + esc(ord.customer) + "</div>" +
-      "<table><thead><tr><th style='width:42px'>№</th><th>Mahsulot nomi</th><th style='text-align:right'>Miqdori</th><th style='text-align:right'>Narxi</th><th style='text-align:right'>Jami summa</th></tr></thead>" +
-      "<tbody>" + rowsHtml + "</tbody></table>" +
-      "<div class='total'>Jami summa: " + esc(fmt(total)) + "</div>" +
+      ".sum{margin-top:14px;text-align:right;font-size:17px;font-weight:800}</style></head><body>" +
+      "<div class='top'><div><h2 style='margin:0'>" + esc(ORG_NAME) + "</h2><div>Mijoz buyurtmasi hisob-varaq</div></div>" +
+      "<div style='text-align:right'><div><b>№:</b> " + esc(o.number) + "</div><div><b>Sana:</b> " + esc(o.date) + "</div></div></div>" +
+      "<div><b>Mijoz:</b> " + esc(o.customer) + "</div>" +
+      "<table><thead><tr><th>№</th><th>Mahsulot</th><th style='text-align:right'>Miqdor</th><th style='text-align:right'>Narx</th><th style='text-align:right'>Jami</th></tr></thead>" +
+      "<tbody>" + rows + "</tbody></table>" +
+      "<div class='sum'>Jami summa: " + esc(fmt(total)) + "</div>" +
       "<script>window.onload=function(){window.print();}</script></body></html>"
     );
     w.document.close();
@@ -31649,74 +31387,73 @@
     }
     host.style.display = "block";
 
-    var orders = readDomOrders();
-    var q = query.trim().toLowerCase();
-
-    var filtered = orders.filter(function (o) {
+    var all = loadOrders();
+    var q = searchText.trim().toLowerCase();
+    var list = all.filter(function (o) {
       if (!q) return true;
-      var itemsTxt = (o.items || []).map(function (it) { return it.name; }).join(" ").toLowerCase();
+      var itemsStr = (o.items || []).map(function (it) { return it.name; }).join(" ").toLowerCase();
       return (
         String(o.customer || "").toLowerCase().indexOf(q) !== -1 ||
         String(o.number || "").toLowerCase().indexOf(q) !== -1 ||
         String(o.date || "").toLowerCase().indexOf(q) !== -1 ||
-        itemsTxt.indexOf(q) !== -1
+        itemsStr.indexOf(q) !== -1
       );
     });
 
-    var grandTotal = filtered.reduce(function (s, o) { return s + orderTotal(o); }, 0);
+    var grand = list.reduce(function (s, o) { return s + orderSum(o); }, 0);
 
-    var cardsHtml = filtered.map(function (o, idx) {
-      var sum = orderTotal(o);
+    var cards = list.map(function (o) {
+      var sum = orderSum(o);
       var rows = (o.items || []).map(function (it, i) {
-        var lineSum = toNum(it.qty) * toNum(it.price);
+        var line = num(it.qty) * num(it.price);
         return "<tr style='border-bottom:1px solid #e2e8f0'>" +
-          "<td style='padding:7px'>" + (i + 1) + "</td>" +
-          "<td style='padding:7px;font-weight:700'>" + esc(it.name) + "</td>" +
-          "<td style='padding:7px;text-align:right'>" + esc(it.qty) + " dona</td>" +
-          "<td style='padding:7px;text-align:right'>" + esc(fmt(it.price)) + "</td>" +
-          "<td style='padding:7px;text-align:right;font-weight:800'>" + esc(fmt(lineSum)) + "</td>" +
+          "<td style='padding:6px'>" + (i + 1) + "</td>" +
+          "<td style='padding:6px;font-weight:700'>" + esc(it.name) + "</td>" +
+          "<td style='padding:6px;text-align:right'>" + esc(it.qty) + " dona</td>" +
+          "<td style='padding:6px;text-align:right'>" + esc(fmt(it.price)) + "</td>" +
+          "<td style='padding:6px;text-align:right;font-weight:800'>" + esc(fmt(line)) + "</td>" +
           "</tr>";
       }).join("");
 
       return "<div style='background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:14px;margin-bottom:12px'>" +
-        "<div style='display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px'>" +
-        "<div><span style='background:#e0f2fe;color:#0369a1;padding:2px 8px;border-radius:5px;font-weight:700;font-size:12px'>№ " + esc(o.number) + "</span> " +
-        "<b style='font-size:15px'>" + esc(o.customer) + "</b> " +
-        "<span style='color:#64748b;font-size:12.5px'>(" + esc(o.date) + " • " + esc(o.org || STORE_NAME) + ")</span></div>" +
+        "<div style='display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px'>" +
+        "<div><b>№ " + esc(o.number) + " — " + esc(o.customer) + "</b> " +
+        "<span style='color:#64748b;font-size:12.5px'>(" + esc(o.date) + " • " + esc(o.org || ORG_NAME) + ")</span></div>" +
         "<div style='display:flex;gap:8px;align-items:center'>" +
-        "<b style='color:#0f172a;font-size:14px'>Jami: " + esc(fmt(sum)) + "</b>" +
-        "<button type='button' data-pdf='" + idx + "' style='padding:6px 12px;border:0;border-radius:6px;background:#0284c7;color:#fff;font-weight:700;cursor:pointer'>PDF chiqarish</button>" +
+        "<b>Jami: " + esc(fmt(sum)) + "</b>" +
+        "<button type='button' data-pdf='" + esc(o.id) + "' style='padding:6px 12px;border:0;border-radius:6px;background:#0284c7;color:#fff;font-weight:700;cursor:pointer'>PDF</button>" +
         "</div></div>" +
         "<table style='width:100%;border-collapse:collapse;font-size:12.5px;border:1px solid #e2e8f0'>" +
-        "<thead><tr style='background:#f8fafc'><th style='padding:7px;width:40px'>№</th><th style='padding:7px;text-align:left'>Mahsulot</th>" +
-        "<th style='padding:7px;text-align:right'>Miqdori</th><th style='padding:7px;text-align:right'>Narxi</th><th style='padding:7px;text-align:right'>Summa</th></tr></thead>" +
+        "<thead><tr style='background:#f8fafc'><th style='padding:6px'>№</th><th style='padding:6px;text-align:left'>Mahsulot</th>" +
+        "<th style='padding:6px;text-align:right'>Miqdor</th><th style='padding:6px;text-align:right'>Narx</th><th style='padding:6px;text-align:right'>Summa</th></tr></thead>" +
         "<tbody>" + rows + "</tbody></table>" +
-        "<div style='display:flex;flex-wrap:wrap;gap:8px;margin-top:10px'>" +
-        "<input data-pname='" + idx + "' placeholder='Mahsulot kodi (masalan: DS-2CD1023G2-LIU)' style='flex:2;min-width:200px;padding:6px 9px;border:1px solid #cbd5e1;border-radius:6px' />" +
-        "<input data-pqty='" + idx + "' type='number' min='1' value='3' style='width:80px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px' />" +
-        "<input data-pprice='" + idx + "' type='number' min='0' step='100' placeholder='Narxi' style='width:130px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px' />" +
-        "<button type='button' data-add='" + idx + "' style='padding:6px 12px;border:0;border-radius:6px;background:#059669;color:#fff;font-weight:700;cursor:pointer'>+ Mahsulot</button>" +
+        "<div style='display:flex;gap:8px;flex-wrap:wrap;margin-top:8px'>" +
+        "<input data-name='" + esc(o.id) + "' placeholder='Mahsulot (masalan: DS-2CD1023G2-LIU)' style='flex:2;min-width:190px;padding:6px 9px;border:1px solid #cbd5e1;border-radius:6px' />" +
+        "<input data-qty='" + esc(o.id) + "' type='number' min='1' value='3' style='width:78px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px' />" +
+        "<input data-price='" + esc(o.id) + "' type='number' min='0' step='100' placeholder='Narx' style='width:120px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px' />" +
+        "<button type='button' data-add='" + esc(o.id) + "' style='padding:6px 12px;border:0;border-radius:6px;background:#059669;color:#fff;font-weight:700;cursor:pointer'>+ Qo'shish</button>" +
         "</div></div>";
     }).join("");
 
     host.innerHTML =
-      "<div style='max-width:1240px;margin:0 auto'>" +
-      "<div style='position:sticky;top:0;z-index:20;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:12px 16px;margin-bottom:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between'>" +
-      "<div style='display:flex;gap:10px;align-items:center;flex:1;min-width:280px'>" +
-      "<b style='font-size:17px;white-space:nowrap'>Savat — Buyurtmalar</b>" +
-      "<input id='sv-q' value='" + esc(query) + "' placeholder='Mijoz ismi, sana yoki mahsulot (DS-2CD1023G2-LIU)...' style='flex:1;padding:8px 12px;border:1px solid #94a3b8;border-radius:8px' />" +
+      "<div style='max-width:1220px;margin:0 auto'>" +
+      "<div style='position:sticky;top:0;z-index:20;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:12px 14px;margin-bottom:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between'>" +
+      "<div style='display:flex;gap:8px;align-items:center;flex:1;min-width:260px'>" +
+      "<b style='white-space:nowrap'>Savat</b>" +
+      "<input id='sv-search' value='" + esc(searchText) + "' placeholder='Ism, sana yoki mahsulot (DS-2CD1023G2-LIU)...' style='flex:1;padding:8px 10px;border:1px solid #94a3b8;border-radius:8px' />" +
       "</div>" +
       "<div style='display:flex;gap:10px;align-items:center'>" +
-      "<span style='font-size:13.5px;font-weight:800'>Jami: " + esc(fmt(grandTotal)) + "</span>" +
-      "<button type='button' id='sv-close' style='padding:7px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;cursor:pointer'>Yopish</button>" +
+      "<b>Jami: " + esc(fmt(grand)) + "</b>" +
+      "<button type='button' id='sv-new-ord' style='padding:7px 11px;border:0;border-radius:8px;background:#16a34a;color:#fff;font-weight:700;cursor:pointer'>+ Buyurtma</button>" +
+      "<button type='button' id='sv-close' style='padding:7px 11px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;cursor:pointer'>Yopish</button>" +
       "</div></div>" +
-      (cardsHtml || "<div style='background:#fff;padding:18px;border-radius:10px;text-align:center;color:#64748b'>Buyurtma topilmadi</div>") +
+      (cards || "<div style='background:#fff;padding:16px;border-radius:10px;text-align:center;color:#64748b'>Buyurtma topilmadi</div>") +
       "</div>";
 
-    var qInp = host.querySelector("#sv-q");
-    if (qInp) {
-      qInp.oninput = function (e) {
-        query = e.target.value;
+    var inp = host.querySelector("#sv-search");
+    if (inp) {
+      inp.oninput = function (e) {
+        searchText = e.target.value;
         render();
       };
     }
@@ -31724,45 +31461,51 @@
     var closeBtn = host.querySelector("#sv-close");
     if (closeBtn) closeBtn.onclick = function () { isOpen = false; render(); };
 
+    var newBtn = host.querySelector("#sv-new-ord");
+    if (newBtn) {
+      newBtn.onclick = function () {
+        var customer = prompt("Mijoz ismi:");
+        if (!customer) return;
+        var d = new Date();
+        var p = function (x) { return x < 10 ? "0" + x : "" + x; };
+        var stamp = p(d.getDate()) + "." + p(d.getMonth() + 1) + "." + d.getFullYear() + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+        var arr = loadOrders();
+        arr.unshift({
+          id: "ORD-" + Date.now(),
+          number: String(9961 + arr.length),
+          customer: customer.trim(),
+          date: stamp,
+          org: ORG_NAME,
+          items: [{ name: "DS-2CD1023G2-LIU", qty: 3, price: 14000 }]
+        });
+        saveOrders(arr);
+        render();
+      };
+    }
+
     host.querySelectorAll("[data-pdf]").forEach(function (btn) {
       btn.onclick = function () {
-        var idx = parseInt(btn.getAttribute("data-pdf"), 10);
-        if (filtered[idx]) exportOrderPdf(filtered[idx]);
+        var id = btn.getAttribute("data-pdf");
+        var hit = all.find(function (x) { return x.id === id; });
+        if (hit) openPdf(hit);
       };
     });
 
     host.querySelectorAll("[data-add]").forEach(function (btn) {
       btn.onclick = function () {
-        var idx = parseInt(btn.getAttribute("data-add"), 10);
-        var ord = filtered[idx];
-        if (!ord) return;
-        var nameEl = host.querySelector("[data-pname='" + idx + "']");
-        var qtyEl = host.querySelector("[data-pqty='" + idx + "']");
-        var priceEl = host.querySelector("[data-pprice='" + idx + "']");
-        var name = (nameEl && nameEl.value || "").trim();
-        var qty = toNum(qtyEl && qtyEl.value) || 1;
-        var price = toNum(priceEl && priceEl.value);
+        var id = btn.getAttribute("data-add");
+        var name = (host.querySelector("[data-name='" + id + "']").value || "").trim();
+        var qty = num(host.querySelector("[data-qty='" + id + "']").value) || 1;
+        var price = num(host.querySelector("[data-price='" + id + "']").value);
         if (!name) { alert("Mahsulot nomini kiriting."); return; }
-
-        var all = loadSavedOrders();
-        var target = all.find(function (x) { return x.id === ord.id; });
-        if (!target) {
-          target = JSON.parse(JSON.stringify(ord));
-          all.unshift(target);
-        }
-        target.items = target.items || [];
-        target.items.push({ name: name, qty: qty, price: price });
-        saveOrders(all);
+        var arr = loadOrders();
+        var hit = arr.find(function (x) { return x.id === id; });
+        if (!hit) return;
+        hit.items = hit.items || [];
+        hit.items.push({ name: name, qty: qty, price: price });
+        saveOrders(arr);
         render();
       };
-    });
-  }
-
-  function schedule() {
-    if (rafId) return;
-    rafId = requestAnimationFrame(function () {
-      rafId = 0;
-      if (isOpen) render();
     });
   }
 
@@ -31776,7 +31519,12 @@
     }
   }, true);
 
-  window.addEventListener("load", schedule);
+  window.addEventListener("load", function () {
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(function () {
+      if (isOpen) render();
+    });
+  });
 })();
 
   </script>
