@@ -29884,6 +29884,268 @@
   bindTopMenu();
   setInterval(bindTopMenu, 1500);
 })();
+(function () {
+  if (window.__asiatechClientRowLedgerV1) return;
+  window.__asiatechClientRowLedgerV1 = true;
+
+  var PAY_KEY = "asiatech_crm_payment_ledger_v1";
+  var DEBT_KEY = "asiatech_crm_debt_overrides_v1";
+  var MODAL_ID = "at-client-row-ledger-modal";
+  var rafId = 0;
+
+  function readJson(key, fb) {
+    try {
+      var raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fb;
+    } catch (e) { return fb; }
+  }
+
+  function writeJson(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+  }
+
+  function toNum(v) {
+    var n = parseFloat(String(v || "").replace(/\s+/g, "").replace(/,/g, ".").replace(/[^\d.-]/g, ""));
+    return isFinite(n) ? Math.max(0, Math.round(n)) : 0;
+  }
+
+  function fmtSum(n) {
+    return String(Math.max(0, Math.round(Number(n) || 0))).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function esc(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function pad2(n) { return n < 10 ? "0" + n : String(n); }
+
+  function nowStamp() {
+    var d = new Date();
+    return {
+      date: pad2(d.getDate()) + "." + pad2(d.getMonth() + 1) + "." + d.getFullYear(),
+      time: pad2(d.getHours()) + ":" + pad2(d.getMinutes())
+    };
+  }
+
+  function getRowKey(cells) {
+    var name = String((cells[0] && cells[0].textContent) || "").split("Kirim:")[0].trim();
+    var phone = String((cells[1] && cells[1].textContent) || "").replace(/\D/g, "");
+    return (name + "|" + phone).toLowerCase();
+  }
+
+  function recalcTotalBadge() {
+    var rows = document.querySelectorAll("table tbody tr");
+    var total = 0, count = 0;
+    for (var i = 0; i < rows.length; i++) {
+      var c = rows[i].querySelectorAll("td");
+      if (c.length < 5) continue;
+      var txt = c[4].textContent || "";
+      if (txt.indexOf("so'm") === -1 && txt.indexOf("som") === -1) continue;
+      total += toNum(txt);
+      count++;
+    }
+    if (!count) return;
+    var label = "Jami qarz: " + fmtSum(total);
+    var nodes = document.querySelectorAll("div,span,b,strong,button");
+    for (var j = 0; j < nodes.length; j++) {
+      var el = nodes[j];
+      if (el.children.length || (el.closest && el.closest("#" + MODAL_ID))) continue;
+      var t = (el.textContent || "").trim();
+      if (/^Jami qarz(dorlik)?\s*:/i.test(t) && t !== label) el.textContent = label;
+    }
+  }
+
+  function openClientModal(key, clientName, phone, debtCell, rowEl) {
+    var old = document.getElementById(MODAL_ID);
+    if (old) old.remove();
+
+    var modal = document.createElement("div");
+    modal.id = MODAL_ID;
+    modal.style.cssText =
+      "position:fixed;inset:0;z-index:2147483647;background:rgba(2,6,23,.78);" +
+      "display:flex;align-items:center;justify-content:center;padding:14px;font-family:'Segoe UI',Arial,sans-serif;";
+
+    function render() {
+      var ov = readJson(DEBT_KEY, {});
+      var currentDebt = Object.prototype.hasOwnProperty.call(ov, key) ? toNum(ov[key]) : toNum(debtCell.textContent);
+      var allPays = readJson(PAY_KEY, []);
+      var list = allPays.filter(function (p) { return p.k === key; });
+      var paidTotal = list.reduce(function (s, p) { return s + toNum(p.a); }, 0);
+
+      var rowsHtml = list.map(function (p) {
+        return (
+          "<tr style='border-bottom:1px solid #e2e8f0;'>" +
+          "<td style='padding:7px 8px;'>" + esc(p.d) + " <span style='color:#64748b;'>" + esc(p.t || "") + "</span></td>" +
+          "<td style='padding:7px 8px;text-align:right;font-weight:800;color:#059669;'>+" + esc(fmtSum(p.a)) + "</td>" +
+          "<td style='padding:7px 8px;'>" + esc(p.n || "Kirim") + "</td>" +
+          "<td style='padding:7px 8px;text-align:center;'>" +
+          "<button type='button' data-del='" + esc(p.id) + "' style='padding:4px 8px;border:0;border-radius:6px;background:#dc2626;color:#fff;font-weight:700;cursor:pointer;'>O'chirish</button>" +
+          "</td></tr>"
+        );
+      }).join("") || "<tr><td colspan='4' style='padding:12px;text-align:center;color:#64748b;'>Hali kirim qilinmagan</td></tr>";
+
+      modal.innerHTML =
+        "<div style='background:#fff;color:#0f172a;width:100%;max-width:680px;border-radius:14px;padding:18px;box-shadow:0 24px 60px rgba(0,0,0,.45);'>" +
+        "<div style='display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #e2e8f0;padding-bottom:10px;margin-bottom:12px;gap:10px;'>" +
+        "<div>" +
+        "<div style='font-size:17px;font-weight:800;'>" + esc(clientName) + "</div>" +
+        "<div style='font-size:12px;color:#475569;'>Tel: " + esc(phone || "-") + "</div>" +
+        "<div style='display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;font-size:13px;'>" +
+        "<span style='background:#ecfdf5;color:#065f46;padding:4px 10px;border-radius:7px;font-weight:800;'>Kirim qilgan: " + esc(fmtSum(paidTotal)) + "</span>" +
+        "<span style='background:#fef2f2;color:#dc2626;padding:4px 10px;border-radius:7px;font-weight:900;'>Oxirgi qarz: " + esc(fmtSum(currentDebt)) + "</span>" +
+        "</div></div>" +
+        "<button type='button' id='crl-close' style='padding:6px 12px;border:1px solid #cbd5e1;border-radius:7px;background:#f8fafc;font-weight:700;cursor:pointer;'>Yopish</button>" +
+        "</div>" +
+        "<div style='display:grid;grid-template-columns:1fr 1fr 140px;gap:8px;margin-bottom:12px;'>" +
+        "<input id='crl-amt' type='number' min='1000' step='1000' placeholder='Kirim summasi (so&#39;m)' style='padding:9px 11px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;' />" +
+        "<input id='crl-note' type='text' placeholder='Izoh (Naqd, Click, Karta...)' style='padding:9px 11px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;' />" +
+        "<button type='button' id='crl-add' style='border:0;border-radius:8px;background:#059669;color:#fff;font-weight:800;cursor:pointer;'>Kirim qilish</button>" +
+        "</div>" +
+        "<div style='max-height:260px;overflow-y:auto;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:12px;'>" +
+        "<table style='width:100%;border-collapse:collapse;font-size:12.5px;'>" +
+        "<thead><tr style='background:#f1f5f9;'>" +
+        "<th style='padding:7px 8px;text-align:left;'>Sana</th>" +
+        "<th style='padding:7px 8px;text-align:right;'>Kirim</th>" +
+        "<th style='padding:7px 8px;text-align:left;'>Izoh</th>" +
+        "<th style='padding:7px 8px;text-align:center;'>Amal</th>" +
+        "</tr></thead><tbody>" + rowsHtml + "</tbody></table></div>" +
+        "<div style='display:flex;justify-content:space-between;align-items:center;background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:10px 14px;'>" +
+        "<span style='font-size:13px;font-weight:800;color:#7f1d1d;'>Oxirgi qolgan qarz:</span>" +
+        "<span style='font-size:16px;font-weight:900;color:#dc2626;'>" + esc(fmtSum(currentDebt)) + "</span>" +
+        "</div></div>";
+
+      modal.querySelector("#crl-close").onclick = function () { modal.remove(); };
+      modal.querySelector("#crl-add").onclick = function () {
+        var amt = toNum(modal.querySelector("#crl-amt").value);
+        var note = String(modal.querySelector("#crl-note").value || "").trim();
+        if (!amt) { alert("Kirim summasini kiriting."); return; }
+
+        var st = nowStamp();
+        var pays = readJson(PAY_KEY, []);
+        pays.unshift({ id: "PAY-" + Date.now(), k: key, a: amt, n: note || "Naqd / Kassa", d: st.date, t: st.time });
+        writeJson(PAY_KEY, pays);
+
+        var nextDebt = Math.max(0, currentDebt - amt);
+        var ovNext = readJson(DEBT_KEY, {});
+        ovNext[key] = nextDebt;
+        writeJson(DEBT_KEY, ovNext);
+
+        debtCell.textContent = fmtSum(nextDebt);
+        debtCell.style.color = "#dc2626";
+        debtCell.style.fontWeight = "800";
+        if (rowEl) syncSingleRowBadge(rowEl, key);
+        recalcTotalBadge();
+        render();
+      };
+
+      modal.querySelectorAll("[data-del]").forEach(function (btn) {
+        btn.onclick = function () {
+          var id = btn.getAttribute("data-del");
+          var pays = readJson(PAY_KEY, []);
+          var hit = pays.filter(function (x) { return x.id === id; })[0];
+          if (!hit) return;
+          if (!confirm(fmtSum(hit.a) + " kirimni o'chirasizmi?")) return;
+          writeJson(PAY_KEY, pays.filter(function (x) { return x.id !== id; }));
+
+          var restored = currentDebt + toNum(hit.a);
+          var ovNext = readJson(DEBT_KEY, {});
+          ovNext[key] = restored;
+          writeJson(DEBT_KEY, ovNext);
+
+          debtCell.textContent = fmtSum(restored);
+          debtCell.style.color = "#dc2626";
+          debtCell.style.fontWeight = "800";
+          if (rowEl) syncSingleRowBadge(rowEl, key);
+          recalcTotalBadge();
+          render();
+        };
+      });
+    }
+
+    document.body.appendChild(modal);
+    render();
+  }
+
+  function syncSingleRowBadge(tr, key) {
+    var cells = tr.querySelectorAll("td");
+    if (cells.length < 5) return;
+    var pays = readJson(PAY_KEY, []).filter(function (p) { return p.k === key; });
+    var paidSum = pays.reduce(function (s, p) { return s + toNum(p.a); }, 0);
+    var ov = readJson(DEBT_KEY, {});
+    var debtCell = cells[4];
+
+    if (Object.prototype.hasOwnProperty.call(ov, key)) {
+      var target = fmtSum(ov[key]);
+      if ((debtCell.textContent || "").trim() !== target) debtCell.textContent = target;
+    }
+    debtCell.style.color = "#dc2626";
+    debtCell.style.fontWeight = "800";
+
+    var badge = cells[0].querySelector(".at-kirim-badge");
+    if (paidSum > 0) {
+      var txt = "Kirim: " + fmtSum(paidSum) + " • Qoldiq: " + fmtSum(toNum(debtCell.textContent));
+      if (!badge) {
+        badge = document.createElement("div");
+        badge.className = "at-kirim-badge";
+        badge.style.cssText = "font-size:11px;margin-top:2px;font-weight:700;";
+        cells[0].appendChild(badge);
+      }
+      badge.innerHTML =
+        "<span style='color:#059669;'>Kirim: " + esc(fmtSum(paidSum)) + "</span>" +
+        " <span style='color:#dc2626;font-weight:800;'>• Qoldiq: " + esc(fmtSum(toNum(debtCell.textContent))) + "</span>";
+    }
+  }
+
+  function bindCrmRowsOnce() {
+    var rows = document.querySelectorAll("table tbody tr");
+    if (!rows.length) return;
+
+    for (var i = 0; i < rows.length; i++) {
+      var tr = rows[i];
+      var cells = tr.querySelectorAll("td");
+      if (cells.length < 5) continue;
+      var raw = cells[4].textContent || "";
+      if (raw.indexOf("so'm") === -1 && raw.indexOf("som") === -1) continue;
+
+      var key = getRowKey(cells);
+      var clientName = String(cells[0].textContent || "").split("Kirim:")[0].trim();
+      var phone = String((cells[1] && cells[1].textContent) || "").trim();
+
+      syncSingleRowBadge(tr, key);
+
+      if (!tr.dataset.atRowClickBound) {
+        tr.dataset.atRowClickBound = "1";
+        tr.style.cursor = "pointer";
+        (function (k, name, ph, dc, rowRef) {
+          tr.addEventListener("click", function (ev) {
+            if (ev.target && ev.target.closest && ev.target.closest("button,a,input,select")) return;
+            openClientModal(k, name, ph, dc, rowRef);
+          });
+        })(key, clientName, phone, cells[4], tr);
+      }
+    }
+
+    recalcTotalBadge();
+  }
+
+  function scheduleBind() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(function () {
+      rafId = 0;
+      bindCrmRowsOnce();
+    });
+  }
+
+  document.addEventListener("click", function (ev) {
+    if (ev.target && ev.target.closest && ev.target.closest("#" + MODAL_ID)) return;
+    setTimeout(scheduleBind, 140);
+  }, true);
+
+  window.addEventListener("load", scheduleBind);
+  scheduleBind();
+})();
 
   </script>
 </body>
