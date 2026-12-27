@@ -31125,6 +31125,108 @@
   enhanceSavatCards();
   setInterval(enhanceSavatCards, 900);
 })();
+(function () {
+  if (window.__asiatechDebtRecalcFixV1) return;
+  window.__asiatechDebtRecalcFixV1 = true;
+
+  function parseSum(text) {
+    var digits = String(text || "").replace(/[^\d-]/g, "");
+    var n = parseInt(digits, 10);
+    return isFinite(n) ? n : 0;
+  }
+
+  function formatSum(n) {
+    var v = Math.max(0, Math.round(Number(n) || 0));
+    return String(v).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function findTotalDebtBadge() {
+    var nodes = document.querySelectorAll("button, div, span, p, h1, h2, h3, h4");
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      if (!el.children.length || el.textContent.length < 80) {
+        var t = (el.textContent || "").trim();
+        if (/^Jami qarz\s*:/i.test(t)) return el;
+      }
+    }
+    return null;
+  }
+
+  function recalcTotalDebt() {
+    var rows = document.querySelectorAll("table tbody tr");
+    if (!rows.length) return;
+
+    var total = 0;
+    var matchedRows = 0;
+
+    rows.forEach(function (tr) {
+      var cells = tr.querySelectorAll("td");
+      if (cells.length < 5) return;
+      // В таблице CRM столбец «Qarzdorligi» обычно 5-й (индекс 4)
+      var debtCell = cells[4];
+      var val = parseSum(debtCell ? debtCell.textContent : "0");
+      if (/so['’`]?m/i.test(debtCell.textContent || "")) {
+        total += val;
+        matchedRows++;
+      }
+    });
+
+    if (!matchedRows) return;
+    var badge = findTotalDebtBadge();
+    if (badge) {
+      badge.textContent = "Jami qarz: " + formatSum(total);
+    }
+  }
+
+  function patchDebtRowAfterPayment(row, paidAmount) {
+    if (!row || paidAmount <= 0) return;
+    var cells = row.querySelectorAll("td");
+    if (cells.length < 5) return;
+    var debtCell = cells[4];
+    var currentDebt = parseSum(debtCell.textContent);
+    var nextDebt = Math.max(0, currentDebt - paidAmount);
+    debtCell.textContent = formatSum(nextDebt);
+    recalcTotalDebt();
+  }
+
+  // Перехват подтверждения оплаты в модалке/форме после нажатия «Qarz to'lash»
+  var activeRow = null;
+
+  document.addEventListener("click", function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest("button") : null;
+    if (!btn) return;
+    var label = (btn.textContent || "").trim().toLowerCase();
+
+    if (label.indexOf("qarz to'lash") !== -1 || label.indexOf("qarz tolash") !== -1) {
+      activeRow = btn.closest("tr");
+      setTimeout(recalcTotalDebt, 250);
+      return;
+    }
+
+    if (activeRow && (label.indexOf("tasdiq") !== -1 || label.indexOf("saqlash") !== -1 || label.indexOf("to'lash") !== -1 || label === "ok")) {
+      var container = btn.closest("[role='dialog'], .modal, [class*='modal'], form") || document;
+      var input = container.querySelector("input[type='number'], input[name*='sum' i], input[placeholder*='sum' i], input[type='text']");
+      var paid = input ? parseSum(input.value) : 0;
+      if (paid > 0) {
+        setTimeout(function () {
+          patchDebtRowAfterPayment(activeRow, paid);
+          activeRow = null;
+        }, 120);
+      }
+    }
+  }, true);
+
+  var observer = new MutationObserver(function () {
+    recalcTotalDebt();
+  });
+
+  if (document.body) {
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  }
+
+  recalcTotalDebt();
+  setInterval(recalcTotalDebt, 1500);
+})();
 
   </script>
 </body>
