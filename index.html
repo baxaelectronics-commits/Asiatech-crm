@@ -30952,6 +30952,150 @@
   window.addEventListener("load", schedule);
   schedule();
 })();
+(function () {
+  if (window.__asiatechCrmSearchSectionV1) return;
+  window.__asiatechCrmSearchSectionV1 = true;
+
+  var BOX_ID = "at-crm-search-section-box";
+  var rafId = 0;
+
+  function normPhone(v) {
+    return String(v || "").replace(/\D/g, "");
+  }
+
+  function esc(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function findCrmHeaderAnchor() {
+    var nodes = document.querySelectorAll("div, h1, h2, h3, span");
+    for (var i = 0; i < nodes.length; i++) {
+      var t = (nodes[i].textContent || "").trim();
+      if (t.indexOf("CRM — Mijozlar qarzdorligi") !== -1 && nodes[i].offsetHeight > 0 && nodes[i].offsetHeight < 120) {
+        return nodes[i].parentElement || nodes[i];
+      }
+    }
+    var tbl = document.querySelector("table");
+    return tbl ? tbl.parentElement : null;
+  }
+
+  function collectRows() {
+    var out = [];
+    document.querySelectorAll("table tbody tr").forEach(function (tr) {
+      var tds = tr.querySelectorAll("td");
+      if (tds.length < 5) return;
+      var debtTxt = tds[4].textContent || "";
+      if (debtTxt.indexOf("so'm") === -1 && debtTxt.indexOf("so‘m") === -1) return;
+
+      var name = String(tds[0].textContent || "").split("Oxirgi to'lov:")[0].split("To'lov hali yo'q")[0].trim();
+      var phone = String((tds[1] && tds[1].textContent) || "").trim();
+      var debt = debtTxt.trim();
+      out.push({ tr: tr, name: name, phone: phone, debt: debt });
+    });
+    return out;
+  }
+
+  function renderSearchSection() {
+    var anchor = findCrmHeaderAnchor();
+    if (!anchor) return;
+
+    var rows = collectRows();
+    if (!rows.length) return;
+
+    var box = document.getElementById(BOX_ID);
+    if (!box) {
+      box = document.createElement("div");
+      box.id = BOX_ID;
+      box.style.cssText =
+        "margin:10px 0 12px;padding:10px 12px;background:#ffffff;border:1px solid #cbd5e1;" +
+        "border-radius:10px;font-family:'Segoe UI',Arial,sans-serif;position:relative;z-index:20;";
+      box.innerHTML =
+        "<div style='display:flex;gap:10px;align-items:center;flex-wrap:wrap'>" +
+        "<b style='font-size:13px;color:#0f172a;white-space:nowrap'>Qidiruv:</b>" +
+        "<input id='at-crm-search-input' type='search' placeholder='Mijoz ismi yoki telefon raqami (+998...)' " +
+        "style='flex:1;min-width:240px;padding:8px 12px;border:1px solid #94a3b8;border-radius:8px;font-size:13px;color:#0f172a;background:#fff' />" +
+        "<button id='at-crm-search-clear' type='button' style='padding:8px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;color:#334155;font-weight:700;cursor:pointer'>Tozalash</button>" +
+        "</div>" +
+        "<div id='at-crm-search-list' style='display:none;margin-top:8px;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;background:#fff'></div>";
+
+      if (anchor.nextSibling) {
+        anchor.parentNode.insertBefore(box, anchor.nextSibling);
+      } else {
+        anchor.appendChild(box);
+      }
+
+      var input = box.querySelector("#at-crm-search-input");
+      var clearBtn = box.querySelector("#at-crm-search-clear");
+
+      input.addEventListener("input", function () { schedule(); });
+      clearBtn.addEventListener("click", function () {
+        input.value = "";
+        schedule();
+      });
+    }
+
+    var inputEl = box.querySelector("#at-crm-search-input");
+    var listEl = box.querySelector("#at-crm-search-list");
+    var q = (inputEl.value || "").trim().toLowerCase();
+    var qDigits = normPhone(q);
+
+    var matches = [];
+    rows.forEach(function (r) {
+      var ok = !q ||
+        r.name.toLowerCase().indexOf(q) !== -1 ||
+        (qDigits && normPhone(r.phone).indexOf(qDigits) !== -1);
+      r.tr.style.display = ok ? "" : "none";
+      if (ok) matches.push(r);
+    });
+
+    if (!q) {
+      listEl.style.display = "none";
+      listEl.innerHTML = "";
+      return;
+    }
+
+    listEl.style.display = "block";
+    if (!matches.length) {
+      listEl.innerHTML = "<div style='padding:9px 12px;font-size:12.5px;color:#64748b'>Mos mijoz topilmadi</div>";
+      return;
+    }
+
+    listEl.innerHTML = matches.slice(0, 8).map(function (m, idx) {
+      return "<button type='button' data-idx='" + idx + "' style='width:100%;display:flex;justify-content:space-between;" +
+        "align-items:center;padding:8px 12px;border:0;border-bottom:1px solid #f1f5f9;background:#fff;cursor:pointer;text-align:left;font-size:13px'>" +
+        "<span><b>" + esc(m.name) + "</b> • " + esc(m.phone || "—") + "</span>" +
+        "<b style='color:#dc2626'>" + esc(m.debt) + "</b></button>";
+    }).join("");
+
+    listEl.querySelectorAll("[data-idx]").forEach(function (btn) {
+      btn.onclick = function () {
+        var hit = matches[parseInt(btn.getAttribute("data-idx"), 10)];
+        if (!hit) return;
+        var payBtn = hit.tr.querySelector("button");
+        if (payBtn) payBtn.click();
+        else hit.tr.click();
+      };
+    });
+  }
+
+  function schedule() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(function () {
+      rafId = 0;
+      renderSearchSection();
+    });
+  }
+
+  document.addEventListener("click", function (ev) {
+    if (ev.target && ev.target.closest && ev.target.closest("#" + BOX_ID)) return;
+    setTimeout(schedule, 150);
+  }, true);
+  window.addEventListener("hashchange", schedule);
+  window.addEventListener("load", schedule);
+  schedule();
+})();
 
   </script>
 </body>
