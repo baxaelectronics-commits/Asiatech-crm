@@ -31096,6 +31096,161 @@
   window.addEventListener("load", schedule);
   schedule();
 })();
+(function () {
+  if (window.__asiatechCrmSearchExactV2) return;
+  window.__asiatechCrmSearchExactV2 = true;
+
+  var BOX_ID = "at-crm-search-exact-v2";
+  var rafId = 0;
+
+  function digits(s) {
+    return String(s || "").replace(/\D/g, "");
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function findDebtTable() {
+    var tables = document.querySelectorAll("table");
+    for (var i = 0; i < tables.length; i++) {
+      var head = (tables[i].tHead ? tables[i].tHead.textContent : tables[i].textContent) || "";
+      if (head.indexOf("Mijoz ismi") !== -1 && head.indexOf("Qarzdorligi") !== -1) {
+        return tables[i];
+      }
+    }
+    return null;
+  }
+
+  function getRows(table) {
+    var list = [];
+    var trs = table.querySelectorAll("tbody tr");
+    for (var i = 0; i < trs.length; i++) {
+      var tr = trs[i];
+      var tds = tr.querySelectorAll("td");
+      if (tds.length < 5) continue;
+
+      var nameRaw = (tds[0].textContent || "").split("Oxirgi to'lov:")[0].split("To'lov hali yo'q")[0].trim();
+      var phoneRaw = (tds[1].textContent || "").trim();
+      var debtRaw = (tds[4].textContent || "").trim();
+
+      list.push({
+        tr: tr,
+        name: nameRaw,
+        phone: phoneRaw,
+        debt: debtRaw
+      });
+    }
+    return list;
+  }
+
+  function mountAndFilter() {
+    var table = findDebtTable();
+    if (!table || !table.parentNode) return;
+
+    var box = document.getElementById(BOX_ID);
+    if (!box) {
+      box = document.createElement("div");
+      box.id = BOX_ID;
+      box.style.cssText =
+        "display:block;visibility:visible;opacity:1;margin:10px 0 12px;padding:10px 12px;" +
+        "background:#ffffff;border:1.5px solid #0284c7;border-radius:10px;" +
+        "font-family:'Segoe UI',Arial,sans-serif;position:relative;z-index:50;";
+      box.innerHTML =
+        "<div style='display:flex;gap:8px;align-items:center;flex-wrap:wrap'>" +
+        "<span style='font-size:13px;font-weight:800;color:#0f172a'>Qidiruv:</span>" +
+        "<input id='at-q-inp' type='search' autocomplete='off' placeholder='Ism yoki telefon raqami (+998...)' " +
+        "style='flex:1;min-width:240px;padding:8px 12px;border:1px solid #94a3b8;border-radius:8px;font-size:13px;color:#0f172a;background:#fff' />" +
+        "<button id='at-q-clr' type='button' style='padding:8px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;color:#0f172a;font-weight:700;cursor:pointer'>Tozalash</button>" +
+        "</div>" +
+        "<div id='at-q-out' style='display:none;margin-top:8px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;overflow:hidden'></div>";
+
+      table.parentNode.insertBefore(box, table);
+
+      var inp = box.querySelector("#at-q-inp");
+      var clr = box.querySelector("#at-q-clr");
+      inp.addEventListener("input", schedule);
+      clr.addEventListener("click", function () {
+        inp.value = "";
+        schedule();
+      });
+    } else if (box.nextSibling !== table) {
+      table.parentNode.insertBefore(box, table);
+    }
+
+    var inpEl = box.querySelector("#at-q-inp");
+    var outEl = box.querySelector("#at-q-out");
+    var q = (inpEl.value || "").trim().toLowerCase();
+    var qDig = digits(q);
+
+    var rows = getRows(table);
+    var hits = [];
+
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      var match =
+        !q ||
+        r.name.toLowerCase().indexOf(q) !== -1 ||
+        (qDig && digits(r.phone).indexOf(qDig) !== -1);
+      r.tr.style.display = match ? "" : "none";
+      if (match) hits.push(r);
+    }
+
+    if (!q) {
+      outEl.style.display = "none";
+      outEl.innerHTML = "";
+      return;
+    }
+
+    outEl.style.display = "block";
+    if (!hits.length) {
+      outEl.innerHTML = "<div style='padding:9px 12px;font-size:13px;color:#64748b'>Mijoz topilmadi</div>";
+      return;
+    }
+
+    outEl.innerHTML = hits.slice(0, 8).map(function (h, idx) {
+      return (
+        "<button type='button' data-row='" + idx + "' style='width:100%;display:flex;justify-content:space-between;" +
+        "align-items:center;padding:8px 12px;border:0;border-bottom:1px solid #e2e8f0;background:#fff;" +
+        "color:#0f172a;cursor:pointer;text-align:left;font-size:13px'>" +
+        "<span><b>" + esc(h.name) + "</b> • " + esc(h.phone || "—") + "</span>" +
+        "<b style='color:#dc2626'>" + esc(h.debt) + "</b></button>"
+      );
+    }).join("");
+
+    var btns = outEl.querySelectorAll("[data-row]");
+    for (var b = 0; b < btns.length; b++) {
+      btns[b].onclick = function () {
+        var idx = parseInt(this.getAttribute("data-row"), 10);
+        var target = hits[idx];
+        if (!target) return;
+        var payBtn = target.tr.querySelector("button");
+        if (payBtn) payBtn.click();
+        else target.tr.click();
+      };
+    }
+  }
+
+  function schedule() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(function () {
+      rafId = 0;
+      mountAndFilter();
+    });
+  }
+
+  document.addEventListener("click", function (ev) {
+    if (ev.target && ev.target.closest && ev.target.closest("#" + BOX_ID)) return;
+    setTimeout(schedule, 150);
+  }, true);
+  window.addEventListener("hashchange", schedule);
+  window.addEventListener("load", schedule);
+  schedule();
+})();
 
   </script>
 </body>
