@@ -30918,6 +30918,418 @@
   window.addEventListener("load", scheduleRename);
   scheduleRename();
 })();
+(function () {
+  if (window.__asiatechFullDebtorSuiteV1) return;
+  window.__asiatechFullDebtorSuiteV1 = true;
+
+  var PAY_KEY = "asiatech_crm_payment_ledger_v1";
+  var DEBT_KEY = "asiatech_crm_debt_overrides_v1";
+  var BASE_KEY = "asiatech_crm_base_debt_v1";
+  var MODAL_ID = "at-debtor-suite-modal";
+  var rafId = 0;
+
+  function toNum(v) {
+    var n = parseInt(String(v || "").replace(/[^\d-]/g, ""), 10);
+    return isFinite(n) ? Math.max(0, n) : 0;
+  }
+
+  function fmtSum(n) {
+    return String(Math.max(0, Math.round(Number(n) || 0))).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so'm";
+  }
+
+  function esc(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function readJson(key, fb) {
+    try {
+      var raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fb;
+    } catch (e) { return fb; }
+  }
+
+  function writeJson(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+  }
+
+  function pad2(n) { return n < 10 ? "0" + n : String(n); }
+
+  function nowStamp() {
+    var d = new Date();
+    return pad2(d.getDate()) + "." + pad2(d.getMonth() + 1) + "." + d.getFullYear() + " " +
+           pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+  }
+
+  function getStoreName() {
+    var nodes = document.querySelectorAll("div, span, button");
+    for (var i = 0; i < nodes.length; i++) {
+      var t = String(nodes[i].textContent || "").trim();
+      if (t.indexOf("ASIA TECH") !== -1 && t.length < 40) return t;
+    }
+    return "Uzun tumani ASIA TECH";
+  }
+
+  function rowKey(cells) {
+    var name = String((cells[0] && cells[0].textContent) || "").split("Kirim:")[0].trim();
+    var phone = String((cells[1] && cells[1].textContent) || "").replace(/\D/g, "");
+    return (name + "|" + phone).toLowerCase();
+  }
+
+  // 1. Yuqori menyudagi "CRM" tugmasini "Qarzdor mijozlar" ga o'zgartirish
+  function renameCrmMenu() {
+    var els = document.querySelectorAll("a, button, li, div, span");
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (el.closest("table") || el.closest("#" + MODAL_ID)) continue;
+      if (el.children.length > 1) continue;
+      var txt = String(el.textContent || "").trim();
+      if (txt === "CRM") {
+        el.textContent = "Qarzdor mijozlar";
+      }
+    }
+  }
+
+  // 2. Chek chiqarish ("Shu do'kondan shuncha kirim qilindi")
+  function printKirimChek(clientName, phone, paidAmt, baseDebt, totalPaid, remainDebt, dateStr, note) {
+    var store = getStoreName();
+    var w = window.open("", "_blank", "width=430,height=680");
+    if (!w) { alert("Brauzerda yangi oynaga ruxsat bering."); return; }
+
+    w.document.open();
+    w.document.write(
+      "<!doctype html><html><head><meta charset='utf-8'><title>Kirim cheki — " + esc(clientName) + "</title>" +
+      "<style>" +
+      "body{font-family:'Segoe UI',Arial,sans-serif;padding:16px;color:#0f172a;width:350px;margin:0 auto;}" +
+      ".box{border:1.5px solid #0f172a;border-radius:10px;padding:14px;}" +
+      ".row{display:flex;justify-content:space-between;margin:6px 0;font-size:13px;gap:8px;}" +
+      ".hr{border-top:1px dashed #64748b;margin:10px 0;}" +
+      "@media print{.np{display:none !important;}}" +
+      "</style></head><body>" +
+      "<div class='np' style='text-align:center;margin-bottom:10px;'>" +
+      "<button onclick='window.print()' style='padding:8px 18px;background:#059669;color:#fff;border:0;border-radius:7px;font-weight:800;cursor:pointer;'>Chop etish / PDF saqlash</button>" +
+      "</div>" +
+      "<div class='box'>" +
+      "<div style='text-align:center;font-weight:900;font-size:15px;'>ASIAELECTRONICS TECHNOLOGY COMPANY</div>" +
+      "<div style='text-align:center;font-size:12px;color:#334155;margin-top:3px;'>Do'kon: <b>" + esc(store) + "</b><br/>Manzil: Uzun tumani, Avtovokzal ro'parasi<br/>Tel: +998777772268</div>" +
+      "<div class='hr'></div>" +
+      "<div style='background:#ecfdf5;border:1px solid #6ee7b7;border-radius:8px;padding:9px;text-align:center;font-size:13px;color:#065f46;font-weight:800;margin-bottom:10px;'>" +
+      "«" + esc(store) + "» do'konidan<br/><span style='font-size:16px;'>" + esc(fmtSum(paidAmt)) + "</span><br/>kirim qilindi!" +
+      "</div>" +
+      "<div class='row'><span>To'lagan sana:</span><b>" + esc(dateStr) + "</b></div>" +
+      "<div class='row'><span>Mijoz:</span><b>" + esc(clientName) + "</b></div>" +
+      "<div class='row'><span>Telefon:</span><span>" + esc(phone || "—") + "</span></div>" +
+      "<div class='row'><span>To'lov turi / Izoh:</span><span>" + esc(note || "Naqd pul") + "</span></div>" +
+      "<div class='hr'></div>" +
+      "<div class='row'><span>Asosiy qarzi:</span><b>" + esc(fmtSum(baseDebt)) + "</b></div>" +
+      "<div class='row'><span>Jami kirim qilgani:</span><b style='color:#059669;'>- " + esc(fmtSum(totalPaid)) + "</b></div>" +
+      "<div class='row' style='font-size:15px;color:#dc2626;'><span>Qolgan qarzi:</span><b>" + esc(fmtSum(remainDebt)) + "</b></div>" +
+      "<div class='hr'></div>" +
+      "<div style='display:flex;justify-content:space-between;font-size:11.5px;margin-top:18px;'>" +
+      "<span>Kassir: HIMOYDINOV B.</span><span>Mijoz imzosi: ________</span>" +
+      "</div></div></body></html>"
+    );
+    w.document.close();
+  }
+
+  // 3. Mijoz uchun kirim kiritish, sana ko'rish, o'chirish va chek oynasi
+  function openClientModal(key, clientName, phone, debtCell, rowEl) {
+    var old = document.getElementById(MODAL_ID);
+    if (old) old.remove();
+
+    var modal = document.createElement("div");
+    modal.id = MODAL_ID;
+    modal.style.cssText =
+      "position:fixed;inset:0;z-index:2147483647;background:rgba(2,6,23,.76);" +
+      "display:flex;align-items:center;justify-content:center;padding:14px;font-family:'Segoe UI',Arial,sans-serif;";
+
+    function render() {
+      var baseMap = readJson(BASE_KEY, {});
+      var ovMap = readJson(DEBT_KEY, {});
+      var pays = readJson(PAY_KEY, []).filter(function (p) { return p.k === key; });
+      var totalPaid = pays.reduce(function (s, p) { return s + toNum(p.a); }, 0);
+
+      var curCellVal = toNum(debtCell.textContent);
+      var baseDebt = toNum(baseMap[key]);
+      if (!baseDebt) {
+        baseDebt = (Object.prototype.hasOwnProperty.call(ovMap, key) ? toNum(ovMap[key]) : curCellVal) + totalPaid;
+        if (baseDebt > 0) {
+          baseMap[key] = baseDebt;
+          writeJson(BASE_KEY, baseMap);
+        }
+      }
+      var remainDebt = Math.max(0, baseDebt - totalPaid);
+
+      var rowsHtml = pays.map(function (p, idx) {
+        return (
+          "<tr style='border-bottom:1px solid #e2e8f0;'>" +
+          "<td style='padding:7px 8px;text-align:center;'>" + (idx + 1) + "</td>" +
+          "<td style='padding:7px 8px;font-weight:700;'>" + esc(p.d) + "</td>" +
+          "<td style='padding:7px 8px;'>" + esc(p.n || "Naqd pul") + "</td>" +
+          "<td style='padding:7px 8px;text-align:right;font-weight:800;color:#059669;'>+" + esc(fmtSum(p.a)) + "</td>" +
+          "<td style='padding:7px 8px;text-align:right;white-space:nowrap;'>" +
+          "<button type='button' data-chek='" + esc(p.id) + "' style='padding:4px 9px;border:1px solid #0284c7;border-radius:6px;background:#f0f9ff;color:#0369a1;font-weight:700;cursor:pointer;margin-right:5px;'>Chek</button>" +
+          "<button type='button' data-del='" + esc(p.id) + "' style='padding:4px 9px;border:0;border-radius:6px;background:#dc2626;color:#fff;font-weight:700;cursor:pointer;'>O'chirish</button>" +
+          "</td></tr>"
+        );
+      }).join("") || "<tr><td colspan='5' style='padding:14px;text-align:center;color:#64748b;'>Hali kirim qilinmagan</td></tr>";
+
+      modal.innerHTML =
+        "<div style='background:#fff;color:#0f172a;width:100%;max-width:740px;border-radius:14px;padding:18px;box-shadow:0 24px 60px rgba(0,0,0,.45);'>" +
+        "<div style='display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:10px;margin-bottom:12px;'>" +
+        "<div><div style='font-size:17px;font-weight:800;'>" + esc(clientName) + " — Qarz va Kirim tahlili</div>" +
+        "<div style='font-size:12px;color:#475569;'>Tel: " + esc(phone || "—") + " • Do'kon: <b>" + esc(getStoreName()) + "</b></div></div>" +
+        "<button type='button' id='ads-x' style='padding:6px 12px;border:1px solid #cbd5e1;border-radius:7px;background:#f8fafc;font-weight:700;cursor:pointer;'>Yopish</button>" +
+        "</div>" +
+
+        // 3 ta asosiy tahlil kartasi
+        "<div style='display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px;'>" +
+        "<div style='background:#f8fafc;border:1px solid #cbd5e1;border-radius:9px;padding:9px 11px;'>" +
+        "<div style='font-size:11px;color:#475569;font-weight:700;'>Asosiy qarz</div>" +
+        "<div style='font-size:15px;font-weight:900;color:#0f172a;'>" + esc(fmtSum(baseDebt)) + "</div></div>" +
+        "<div style='background:#ecfdf5;border:1px solid #6ee7b7;border-radius:9px;padding:9px 11px;'>" +
+        "<div style='font-size:11px;color:#065f46;font-weight:700;'>Jami kirim qilindi</div>" +
+        "<div style='font-size:15px;font-weight:900;color:#059669;'>" + esc(fmtSum(totalPaid)) + "</div></div>" +
+        "<div style='background:#fef2f2;border:1.5px solid #ef4444;border-radius:9px;padding:9px 11px;'>" +
+        "<div style='font-size:11px;color:#991b1b;font-weight:800;'>Qolgan qarz</div>" +
+        "<div style='font-size:16px;font-weight:900;color:#dc2626;'>" + esc(fmtSum(remainDebt)) + "</div></div>" +
+        "</div>" +
+
+        // Kirim kiritish formasi
+        "<div style='display:grid;grid-template-columns:1fr 1fr 145px;gap:8px;margin-bottom:12px;'>" +
+        "<input id='ads-amt' type='number' min='1000' step='1000' placeholder='Kirim summasi (so&#39;m)' style='padding:9px 11px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;' />" +
+        "<input id='ads-note' type='text' placeholder='Izoh (Naqd, Click, Karta...)' style='padding:9px 11px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;' />" +
+        "<button type='button' id='ads-add' style='border:0;border-radius:8px;background:#059669;color:#fff;font-weight:800;cursor:pointer;'>Kirim qilish</button>" +
+        "</div>" +
+
+        // To'lovlar jadvali (sana, izoh, summa, chek, o'chirish)
+        "<div style='max-height:250px;overflow-y:auto;border:1px solid #e2e8f0;border-radius:8px;'>" +
+        "<table style='width:100%;border-collapse:collapse;font-size:12.5px;'>" +
+        "<thead><tr style='background:#f1f5f9;'>" +
+        "<th style='padding:7px 8px;width:36px;'>№</th>" +
+        "<th style='padding:7px 8px;text-align:left;'>Qaysi sanada to'ladi</th>" +
+        "<th style='padding:7px 8px;text-align:left;'>Izoh</th>" +
+        "<th style='padding:7px 8px;text-align:right;'>Kirim summasi</th>" +
+        "<th style='padding:7px 8px;text-align:right;'>Chek / O'chirish</th>" +
+        "</tr></thead><tbody>" + rowsHtml + "</tbody></table></div></div>";
+
+      modal.querySelector("#ads-x").onclick = function () { modal.remove(); };
+
+      modal.querySelector("#ads-add").onclick = function () {
+        var amt = toNum(modal.querySelector("#ads-amt").value);
+        var note = String(modal.querySelector("#ads-note").value || "Naqd pul").trim();
+        if (!amt) { alert("Kirim summasini kiriting."); return; }
+
+        var dStr = nowStamp();
+        var allPays = readJson(PAY_KEY, []);
+        allPays.unshift({ id: "PAY-" + Date.now(), k: key, c: clientName, a: amt, n: note, d: dStr });
+        writeJson(PAY_KEY, allPays);
+
+        var newTotalPaid = totalPaid + amt;
+        var newBase = Math.max(baseDebt, newTotalPaid);
+        var bMap = readJson(BASE_KEY, {});
+        bMap[key] = newBase;
+        writeJson(BASE_KEY, bMap);
+
+        var nextRemain = Math.max(0, newBase - newTotalPaid);
+        var ovNext = readJson(DEBT_KEY, {});
+        ovNext[key] = nextRemain;
+        writeJson(DEBT_KEY, ovNext);
+
+        debtCell.textContent = fmtSum(nextRemain);
+        debtCell.style.color = "#dc2626";
+        debtCell.style.fontWeight = "800";
+        syncAllCrm();
+        render();
+        printKirimChek(clientName, phone, amt, newBase, newTotalPaid, nextRemain, dStr, note);
+      };
+
+      modal.querySelectorAll("[data-chek]").forEach(function (btn) {
+        btn.onclick = function () {
+          var id = btn.getAttribute("data-chek");
+          var hit = readJson(PAY_KEY, []).filter(function (x) { return x.id === id; })[0];
+          if (!hit) return;
+          printKirimChek(clientName, phone, toNum(hit.a), baseDebt, totalPaid, remainDebt, hit.d, hit.n);
+        };
+      });
+
+      modal.querySelectorAll("[data-del]").forEach(function (btn) {
+        btn.onclick = function () {
+          var id = btn.getAttribute("data-del");
+          var allPays = readJson(PAY_KEY, []);
+          var hit = allPays.filter(function (x) { return x.id === id; })[0];
+          if (!hit) return;
+          if (!confirm(fmtSum(hit.a) + " (" + hit.d + ") kirimni o'chirasizmi? Qarz qayta tiklanadi.")) return;
+
+          var filtered = allPays.filter(function (x) { return x.id !== id; });
+          writeJson(PAY_KEY, filtered);
+
+          var newPaid = Math.max(0, totalPaid - toNum(hit.a));
+          var restoredRemain = Math.max(0, baseDebt - newPaid);
+          var ovNext = readJson(DEBT_KEY, {});
+          ovNext[key] = restoredRemain;
+          writeJson(DEBT_KEY, ovNext);
+
+          debtCell.textContent = fmtSum(restoredRemain);
+          debtCell.style.color = "#dc2626";
+          debtCell.style.fontWeight = "800";
+          syncAllCrm();
+          render();
+        };
+      });
+    }
+
+    document.body.appendChild(modal);
+    render();
+  }
+
+  // 4. Jadval, qator osti ma'lumotlari va yuqori tahlil panelini sinxronlash
+  function syncAllCrm() {
+    renameCrmMenu();
+
+    var rows = document.querySelectorAll("table tbody tr");
+    if (!rows.length) return;
+
+    var pays = readJson(PAY_KEY, []);
+    var ov = readJson(DEBT_KEY, {});
+    var baseMap = readJson(BASE_KEY, {});
+
+    var sumBase = 0;
+    var sumPaid = 0;
+    var sumRemain = 0;
+    var count = 0;
+
+    for (var i = 0; i < rows.length; i++) {
+      var tr = rows[i];
+      var cells = tr.querySelectorAll("td");
+      if (cells.length < 5) continue;
+      var txt = cells[4].textContent || "";
+      if (txt.indexOf("so'm") === -1 && txt.indexOf("so‘m") === -1) continue;
+
+      var key = rowKey(cells);
+      var name = String((cells[0].textContent || "").split("Kirim:")[0] || "").trim();
+      var phone = String((cells[1] && cells[1].textContent) || "").trim();
+
+      var clientPays = pays.filter(function (p) { return p.k === key; });
+      var cPaid = clientPays.reduce(function (s, p) { return s + toNum(p.a); }, 0);
+
+      if (Object.prototype.hasOwnProperty.call(ov, key)) {
+        var target = fmtSum(ov[key]);
+        if ((cells[4].textContent || "").trim() !== target) cells[4].textContent = target;
+      }
+      var cRemain = toNum(cells[4].textContent);
+      var cBase = toNum(baseMap[key]) || (cRemain + cPaid);
+
+      cells[4].style.color = "#dc2626";
+      cells[4].style.fontWeight = "800";
+
+      sumBase += cBase;
+      sumPaid += cPaid;
+      sumRemain += cRemain;
+      count++;
+
+      // Qator ostida qisqa kirim va qoldiq ko'rsatkichi
+      var badge = cells[0].querySelector(".at-row-kirim-stat");
+      if (cPaid > 0) {
+        if (!badge) {
+          badge = document.createElement("div");
+          badge.className = "at-row-kirim-stat";
+          badge.style.cssText = "font-size:11.5px;margin-top:3px;font-weight:700;";
+          cells[0].appendChild(badge);
+        }
+        badge.innerHTML =
+          "<span style='color:#059669;'>Kirim: " + esc(fmtSum(cPaid)) + "</span> " +
+          "<span style='color:#dc2626;'>• Qoldiq: " + esc(fmtSum(cRemain)) + "</span>";
+      } else if (badge) {
+        badge.remove();
+      }
+
+      if (!tr.dataset.atSuiteBound) {
+        tr.dataset.atSuiteBound = "1";
+        tr.style.cursor = "pointer";
+        (function (k, n, ph, dc, rowRef) {
+          rowRef.addEventListener("click", function (ev) {
+            var btn = ev.target && ev.target.closest ? ev.target.closest("button") : null;
+            if (btn) {
+              var bTxt = (btn.textContent || "").toLowerCase();
+              if (bTxt.indexOf("chek") !== -1) {
+                ev.preventDefault(); ev.stopPropagation();
+                var pList = readJson(PAY_KEY, []).filter(function (x) { return x.k === k; });
+                var last = pList[0];
+                var pSum = pList.reduce(function (s, x) { return s + toNum(x.a); }, 0);
+                var rem = toNum(dc.textContent);
+                var bVal = toNum(readJson(BASE_KEY, {})[k]) || (rem + pSum);
+                printKirimChek(n, ph, last ? toNum(last.a) : 0, bVal, pSum, rem, last ? last.d : nowStamp(), last ? last.n : "Kirim");
+                return;
+              }
+              if (bTxt.indexOf("to'lash") !== -1 || bTxt.indexOf("tolash") !== -1) {
+                ev.preventDefault(); ev.stopPropagation();
+                openClientModal(k, n, ph, dc, rowRef);
+                return;
+              }
+              return;
+            }
+            openClientModal(k, n, ph, dc, rowRef);
+          }, true);
+        })(key, name, phone, cells[4], tr);
+      }
+    }
+
+    if (!count) return;
+
+    // Yuqoridagi "Jami qarz:" yozuvini haqiqiy qolgan qarzga tenglashtirish
+    var jamiStr = "Jami qarz: " + fmtSum(sumRemain);
+    var labels = document.querySelectorAll("div, span, b, strong, button");
+    for (var j = 0; j < labels.length; j++) {
+      var el = labels[j];
+      if (el.children.length || (el.closest && el.closest("#" + MODAL_ID))) continue;
+      var t = (el.textContent || "").trim();
+      if (/^Jami qarz(dorlik)?\s*:/i.test(t) && t !== jamiStr) el.textContent = jamiStr;
+    }
+
+    // Jadval tepasida Tahlil panelini ko'rsatish
+    var mainTable = rows[0].closest("table");
+    if (mainTable && mainTable.parentNode) {
+      var bar = document.getElementById("at-crm-analytics-bar");
+      if (!bar) {
+        bar = document.createElement("div");
+        bar.id = "at-crm-analytics-bar";
+        bar.style.cssText =
+          "display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;" +
+          "margin:10px 0 12px;font-family:'Segoe UI',Arial,sans-serif;";
+        mainTable.parentNode.insertBefore(bar, mainTable);
+      }
+      bar.innerHTML =
+        "<div style='background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px 14px;'>" +
+        "<div style='font-size:11.5px;color:#475569;font-weight:700;'>Jami asosiy qarz (" + count + " ta mijoz)</div>" +
+        "<div style='font-size:16px;font-weight:900;color:#0f172a;'>" + esc(fmtSum(sumBase)) + "</div></div>" +
+        "<div style='background:#ecfdf5;border:1px solid #6ee7b7;border-radius:10px;padding:10px 14px;'>" +
+        "<div style='font-size:11.5px;color:#065f46;font-weight:700;'>Jami kirim qilingan</div>" +
+        "<div style='font-size:16px;font-weight:900;color:#059669;'>" + esc(fmtSum(sumPaid)) + "</div></div>" +
+        "<div style='background:#fef2f2;border:1.5px solid #ef4444;border-radius:10px;padding:10px 14px;'>" +
+        "<div style='font-size:11.5px;color:#991b1b;font-weight:800;'>Qolgan qarz (Qizil qoldiq)</div>" +
+        "<div style='font-size:17px;font-weight:900;color:#dc2626;'>" + esc(fmtSum(sumRemain)) + "</div></div>";
+    }
+  }
+
+  function schedule() {
+    if (rafId) return;
+    rafId = requestAnimationFrame(function () {
+      rafId = 0;
+      syncAllCrm();
+    });
+  }
+
+  document.addEventListener("input", schedule, true);
+  document.addEventListener("click", function (ev) {
+    if (ev.target && ev.target.closest && ev.target.closest("#" + MODAL_ID)) return;
+    setTimeout(schedule, 120);
+  }, true);
+  window.addEventListener("hashchange", schedule);
+  window.addEventListener("load", schedule);
+  schedule();
+})();
 
   </script>
 </body>
