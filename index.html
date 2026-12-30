@@ -33647,6 +33647,94 @@
   }
   setTimeout(runOnce, 300);
 })();
+(function () {
+  if (window.__asiatechGateInputFixV1) return;
+  window.__asiatechGateInputFixV1 = true;
+
+  // Avvalgi blur/gate observer'lar qo'ygan cheklovlarni olib tashlash
+  const styleId = 'asiatech-gate-input-fix-style';
+  if (!document.getElementById(styleId)) {
+    const style = document.createElement('style');
+    style.id = styleId;
+    style.textContent = `
+      #asiatech-recovery-gate,
+      #asiatech-recovery-gate * {
+        pointer-events: auto !important;
+        user-select: text !important;
+        -webkit-user-select: text !important;
+        filter: none !important;
+        backdrop-filter: none !important;
+      }
+      #asiatech-recovery-gate input,
+      #asiatech-recovery-gate button,
+      #asiatech-recovery-gate select {
+        position: relative !important;
+        z-index: 2147483647 !important;
+        opacity: 1 !important;
+        visibility: visible !important;
+      }
+      #asiatech-recovery-gate #arg-recovery-box[data-open="1"] {
+        display: grid !important;
+        gap: 8px !important;
+      }
+    `;
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  function unlockGate() {
+    const gate = document.getElementById('asiatech-recovery-gate');
+    if (!gate) return;
+
+    gate.style.setProperty('pointer-events', 'auto', 'important');
+    gate.style.setProperty('z-index', '2147483647', 'important');
+
+    gate.querySelectorAll('input, button, select').forEach((el) => {
+      el.disabled = false;
+      el.readOnly = false;
+      el.removeAttribute('disabled');
+      el.removeAttribute('readonly');
+      el.style.setProperty('pointer-events', 'auto', 'important');
+      el.tabIndex = 0;
+    });
+
+    const toggleBtn = gate.querySelector('#arg-forgot-toggle');
+    const recBox = gate.querySelector('#arg-recovery-box');
+    if (toggleBtn && recBox && !toggleBtn.dataset.asiatechFixBound) {
+      toggleBtn.dataset.asiatechFixBound = '1';
+      toggleBtn.addEventListener('click', () => {
+        const isOpen = recBox.getAttribute('data-open') === '1';
+        recBox.setAttribute('data-open', isOpen ? '0' : '1');
+        recBox.style.display = isOpen ? 'none' : 'grid';
+        if (!isOpen) {
+          const codeInp = recBox.querySelector('#arg-code');
+          if (codeInp) setTimeout(() => codeInp.focus(), 40);
+        }
+      });
+    }
+  }
+
+  // Sahifa ustidagi boshqa ko'rinmas overlay'lar fokusni olmasligi uchun
+  document.addEventListener(
+    'mousedown',
+    (e) => {
+      const gate = document.getElementById('asiatech-recovery-gate');
+      if (!gate || !gate.contains(e.target)) return;
+      const target = e.target.closest('input, button, select');
+      if (!target) return;
+      unlockGate();
+      setTimeout(() => {
+        if (document.activeElement !== target && target.tagName === 'INPUT') {
+          target.focus();
+        }
+      }, 0);
+    },
+    true
+  );
+
+  unlockGate();
+  setTimeout(unlockGate, 200);
+  setTimeout(unlockGate, 800);
+})();
 
   </script>
 </body>
