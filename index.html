@@ -34136,6 +34136,96 @@
     }
   }, true);
 })();
+(function () {
+  if (window.__asiatechInnerActionsFixV1) return;
+  window.__asiatechInnerActionsFixV1 = true;
+
+  var STYLE_ID = "at-inner-actions-style";
+  var st = document.getElementById(STYLE_ID) || document.createElement("style");
+  st.id = STYLE_ID;
+  st.textContent =
+    "#ms-main-area, #ms-main-area *, #at-tovarlar-view, #at-tovarlar-view *, #at-buyurtma-modal, #at-buyurtma-modal * {" +
+      "pointer-events: auto !important;" +
+    "}" +
+    ".modal, .modal-backdrop, [class*='overlay']:not(#at-buyurtma-modal) {" +
+      "pointer-events: none;" +
+    "}";
+  if (!st.parentElement) document.head.appendChild(st);
+
+  function findRowCustomer(btn) {
+    var tr = btn.closest("tr");
+    if (!tr) return null;
+    var cells = Array.from(tr.children);
+    var nameText = ((cells[0] && cells[0].innerText) || "").split("\n")[0].trim() || "Mijoz";
+    var phoneText = ((cells[1] && cells[1].innerText) || "").trim();
+    var debtCell = cells[4] || cells[cells.length - 2];
+    var debtNum = Number(((debtCell && debtCell.innerText) || "0").replace(/[^\d]/g, "")) || 0;
+    return { tr: tr, name: nameText, phone: phoneText, debt: debtNum, debtCell: debtCell };
+  }
+
+  function formatMoney(num) {
+    return Math.max(0, Math.round(num)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " so‘m";
+  }
+
+  function openChekWindow(info) {
+    var w = window.open("", "_blank", "width=420,height=560");
+    if (!w) {
+      alert(info.name + "\nTelefon: " + info.phone + "\nQarz: " + formatMoney(info.debt));
+      return;
+    }
+    w.document.write(
+      "<html><head><title>Chek — " + info.name + "</title><style>body{font-family:Arial,sans-serif;padding:20px;}h3{margin:0 0 10px;}p{margin:6px 0;}</style></head><body>" +
+      "<h3>ASIA TECH CRM — Chek</h3>" +
+      "<p><b>Mijoz:</b> " + info.name + "</p>" +
+      "<p><b>Telefon:</b> " + (info.phone || "-") + "</p>" +
+      "<p><b>Qarz:</b> " + formatMoney(info.debt) + "</p>" +
+      "<p><b>Sana:</b> " + new Date().toLocaleString() + "</p>" +
+      "<hr><button onclick='window.print()'>Chop etish</button></body></html>"
+    );
+    w.document.close();
+  }
+
+  // Bo'lim ichidagi tugmalar bosilganda boshqa bloklovchi listenerlar to'smasligi uchun fallback ulash
+  document.addEventListener("click", function (e) {
+    var target = e.target.closest && e.target.closest("button, a, [role='button']");
+    if (!target) return;
+    if (target.closest("#ms-top-bar") || target.closest("#ms-sub-tabs")) return;
+
+    var label = (target.innerText || target.textContent || "").trim().toLowerCase();
+
+    // Qidiruvni tozalash
+    if (label === "tozalash") {
+      var box = target.closest(".page-head, .toolbar-row, section, div") || document;
+      var inputs = box.querySelectorAll("input[type='text'], input[type='search']");
+      inputs.forEach(function (inp) {
+        inp.value = "";
+        inp.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      return;
+    }
+
+    // Qarz to'lash tugmasi
+    if (label.indexOf("qarz to‘lash") !== -1 || label.indexOf("qarz to'lash") !== -1) {
+      var info = findRowCustomer(target);
+      if (!info) return;
+      if (typeof target.onclick === "function") return;
+      var raw = prompt(info.name + " uchun to‘lov summasini kiriting (Joriy qarz: " + formatMoney(info.debt) + "):", String(info.debt));
+      if (raw === null) return;
+      var pay = Number(String(raw).replace(/[^\d]/g, "")) || 0;
+      var nextDebt = Math.max(0, info.debt - pay);
+      if (info.debtCell) {
+        info.debtCell.textContent = formatMoney(nextDebt);
+      }
+      return;
+    }
+
+    // Chek tugmasi
+    if (label === "chek") {
+      var cInfo = findRowCustomer(target);
+      if (cInfo) openChekWindow(cInfo);
+    }
+  }, false);
+})();
 
   </script>
 </body>
