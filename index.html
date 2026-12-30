@@ -31463,6 +31463,162 @@
   window.addEventListener("load", schedule);
   schedule();
 })();
+    (function () {
+  if (window.__asiatechAfterPayChek) return;
+  window.__asiatechAfterPayChek = true;
+
+  const num = (v) => Number(String(v || '0').replace(/[^\d-]/g, '')) || 0;
+  const fmt = (v) => Math.abs(Number(v || 0)).toLocaleString('ru-RU') + " so'm";
+
+  function findModal() {
+    const btn = Array.from(document.querySelectorAll('button')).find((b) =>
+      /kirim qilish/i.test(b.textContent || '')
+    );
+    if (!btn) return null;
+    let p = btn.parentElement;
+    while (p && p !== document.body) {
+      if (/Asosiy qarzi/i.test(p.innerText || '') && /Qolgan qarzi/i.test(p.innerText || '')) return p;
+      p = p.parentElement;
+    }
+    return null;
+  }
+
+  function readPaymentState() {
+    const modal = findModal() || document.body;
+    const text = modal.innerText || '';
+    const lines = text.split('\n').map((s) => s.trim()).filter(Boolean);
+
+    const inputs = Array.from(modal.querySelectorAll('input'));
+    const amountInp = inputs.find((i) => /summa|kirim/i.test(i.placeholder || ''));
+    const dateInp = inputs.find((i) => /\d{2}\.\d{2}\.\d{4}/.test(i.value || ''));
+    const methodInp = inputs.find((i) => /naqd|click|izoh/i.test(i.placeholder || ''));
+
+    const pageText = document.body.innerText || '';
+    const cashier = ((pageText.match(/HIMOYDINOV[^\n]*/i) || [])[0] || 'HIMOYDINOV B.').trim();
+    const branch = ((pageText.match(/Uzun tumani[^\n]*ASIA TECH/i) || [])[0] || 'Uzun tumani ASIA TECH').trim();
+
+    return {
+      customer: lines[0] || 'Mijoz',
+      phone: ((text.match(/\+998[\d\s-]{9,15}/) || [])[0] || '-').trim(),
+      initialDebt: num((text.match(/Asosiy qarzi\s*([\d\s]+)/i) || [])[1]),
+      totalPaid: num((text.match(/Jami kirim qilgani\s*([\d\s]+)/i) || [])[1]),
+      remaining: num((text.match(/Qolgan qarzi\s*([\d\s]+)/i) || [])[1]),
+      amount: Math.abs(num(amountInp?.value)),
+      date: (dateInp?.value || new Date().toLocaleString('uz-UZ')).trim(),
+      method: (methodInp?.value || 'Naqd').trim(),
+      cashier,
+      branch,
+    };
+  }
+
+  function printReceipt(d) {
+    const no = String(Math.floor(100000 + Math.random() * 900000));
+    const qrPayload = [
+      'ASIATECH',
+      'CHEK #' + no,
+      d.branch,
+      'Sana: ' + d.date,
+      'Mijoz: ' + d.customer,
+      'Usul: ' + d.method,
+      'Tolov: ' + fmt(d.amount),
+      'Qoldiq: ' + fmt(d.remaining),
+      'Kimdan: ' + d.cashier,
+    ].join(' | ');
+    const qrUrl =
+      'https://api.qrserver.com/v1/create-qr-code/?size=150x150&margin=3&data=' +
+      encodeURIComponent(qrPayload);
+
+    const html = `<!doctype html><html lang="uz"><head><meta charset="utf-8"><title>Chek_${no}</title>
+<style>
+  @page{size:80mm auto;margin:2mm}
+  body{font-family:'Courier New',monospace;width:74mm;margin:0 auto;color:#000;font-size:12px;line-height:1.4}
+  .c{text-align:center}.b{font-weight:700}.hr{border-top:1px dashed #000;margin:6px 0}
+  .r{display:flex;justify-content:space-between;gap:6px;margin:2px 0}
+  .box{border:1px solid #000;padding:6px;margin:6px 0}
+</style></head><body>
+  <div class="c b" style="font-size:16px">ASIATECH</div>
+  <div class="c">${d.branch}</div>
+  <div class="c">Chek №: ${no}</div>
+  <div class="hr"></div>
+  <div class="r"><span>Sana:</span><span class="b">${d.date}</span></div>
+  <div class="r"><span>Mijoz:</span><span class="b">${d.customer}</span></div>
+  <div class="r"><span>Tel:</span><span>${d.phone}</span></div>
+  <div class="r"><span>To'lov turi:</span><span class="b">${d.method}</span></div>
+  <div class="r"><span>Qabul qildi:</span><span class="b">${d.cashier}</span></div>
+  <div class="hr"></div>
+  <div class="r"><span>Asosiy qarz:</span><span>${fmt(d.initialDebt)}</span></div>
+  <div class="r"><span>Jami kirim:</span><span>${fmt(d.totalPaid)}</span></div>
+  <div class="box">
+    <div class="r b"><span>TO'LOV:</span><span>${fmt(d.amount)}</span></div>
+    <div class="r b" style="margin-top:4px"><span>QOLDIQ:</span><span>${fmt(d.remaining)}</span></div>
+  </div>
+  <div class="c" style="margin:8px 0 4px">
+    <img id="qr" src="${qrUrl}" style="width:110px;height:110px">
+    <div style="font-size:10px">QR skaner</div>
+  </div>
+  <div class="hr"></div>
+  <div class="c" style="font-size:11px">Rahmat! +998 99 596 61 22</div>
+</body></html>`;
+
+    const old = document.getElementById('asiatech-afterpay-frame');
+    if (old) old.remove();
+
+    const frame = document.createElement('iframe');
+    frame.id = 'asiatech-afterpay-frame';
+    frame.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;opacity:0;border:0;';
+    document.body.appendChild(frame);
+
+    const win = frame.contentWindow;
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+
+    let printed = false;
+    const go = () => {
+      if (printed) return;
+      printed = true;
+      win.focus();
+      win.print();
+      setTimeout(() => frame.remove(), 2000);
+    };
+
+    const img = win.document.getElementById('qr');
+    if (img) {
+      img.onload = () => setTimeout(go, 120);
+      img.onerror = () => setTimeout(go, 120);
+    }
+    setTimeout(go, 1400);
+  }
+
+  document.addEventListener(
+    'click',
+    (e) => {
+      const btn = e.target.closest('button');
+      if (!btn || !/kirim qilish/i.test(btn.textContent || '')) return;
+
+      const before = readPaymentState();
+      if (!before.amount) return;
+
+      setTimeout(() => {
+        const after = readPaymentState();
+        printReceipt({
+          customer: after.customer || before.customer,
+          phone: after.phone || before.phone,
+          date: before.date,
+          method: before.method,
+          amount: before.amount,
+          initialDebt: after.initialDebt || before.initialDebt,
+          totalPaid: after.totalPaid || before.totalPaid + before.amount,
+          remaining: after.remaining,
+          cashier: after.cashier,
+          branch: after.branch,
+        });
+      }, 500);
+    },
+    true
+  );
+})();
+
   </script>
 </body>
 </html>
