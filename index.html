@@ -33797,6 +33797,66 @@
     if (ticks >= 20) clearInterval(timer);
   }, 250);
 })();
+(function () {
+  if (window.__asiatechCleanupAuthCodeV1) return;
+  window.__asiatechCleanupAuthCodeV1 = true;
+
+  const GATE_IDS = [
+    'asiatech-otp-gate',
+    'asiatech-strict-gate',
+    'asiatech-recovery-gate',
+    'asiatech-clear-blur-style',
+    'asiatech-gate-input-fix-style',
+    'asiatech-chek-frame',
+  ];
+
+  const FLAGS = [
+    '__asiatechAutoLoginV1',
+    '__asiatechStrictAuthV1',
+    '__asiatechGateInputFixV1',
+    '__asiatechGateInputFixV2',
+    '__asiatechClearBlurGate',
+    '__asiatechOtpOrLoginGate',
+    '__asiatechCleanGateRecovery',
+    '__asiatechRemoveRegisterTabV1',
+    '__asiatechRemoveOldAuthStepsV1',
+    '__asiatechSingleGateV1',
+    '__asiatechRemoveAuthModalV1',
+    '__asiatechTgAuthLogger',
+  ];
+
+  function removeInjectedAuth() {
+    GATE_IDS.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.remove();
+    });
+
+    FLAGS.forEach((k) => {
+      try {
+        delete window[k];
+      } catch {
+        window[k] = undefined;
+      }
+    });
+
+    document.querySelectorAll('script').forEach((s) => {
+      const code = s.textContent || '';
+      if (
+        code.includes('asiatech-recovery-gate') ||
+        code.includes('asiatech-strict-gate') ||
+        code.includes('asiatech-otp-gate') ||
+        code.includes('__asiatechCleanGateRecovery') ||
+        code.includes('__asiatechOtpOrLoginGate')
+      ) {
+        s.remove();
+      }
+    });
+  }
+
+  removeInjectedAuth();
+  setTimeout(removeInjectedAuth, 100);
+  setTimeout(removeInjectedAuth, 500);
+})();
 
   </script>
 </body>
