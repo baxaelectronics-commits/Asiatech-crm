@@ -34015,6 +34015,35 @@
 
   applyBlurOverlay();
 })();
+(function () {
+  ["at-blur-text-overlay", "at-blur-text-style", "asiatech-clear-blur-style", "asiatech-gate-input-fix-style"].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.remove();
+  });
+
+  document.body.classList.remove("at-blur-mode");
+  document.documentElement.classList.remove("at-blur-mode");
+
+  document.querySelectorAll("*").forEach(function (el) {
+    if (el.style) {
+      el.style.filter = "";
+      el.style.webkitFilter = "";
+      el.style.backdropFilter = "";
+      el.style.webkitBackdropFilter = "";
+      el.style.pointerEvents = "";
+      el.style.userSelect = "";
+    }
+  });
+
+  document.querySelectorAll("style").forEach(function (st) {
+    var txt = st.textContent || "";
+    if (txt.indexOf("at-blur-mode") !== -1 || txt.indexOf("at-blur-text-overlay") !== -1 || txt.indexOf("blur(") !== -1) {
+      st.remove();
+    }
+  });
+
+  window.__asiatechBlurTextOverlayV1 = false;
+})();
 
   </script>
 </body>
