@@ -31463,6 +31463,269 @@
   window.addEventListener("load", schedule);
   schedule();
 })();
+(function () {
+  if (window.__asiatechPayPdfChekV3) return;
+  window.__asiatechPayPdfChekV3 = true;
+
+  const num = (v) => Number(String(v || '0').replace(/[^\d-]/g, '')) || 0;
+  const fmt = (v) => Math.abs(Number(v || 0)).toLocaleString('ru-RU') + " so'm";
+
+  function qrUrl(text) {
+    return 'https://api.qrserver.com/v1/create-qr-code/?size=160x160&margin=4&data=' + encodeURIComponent(text);
+  }
+
+  function renderHtml(mode, d) {
+    const no = String(Math.floor(100000 + Math.random() * 900000));
+    const qrText = [
+      'ASIATECH',
+      mode === 'pdf' ? 'PDF KVITANSIYA' : 'CHEK',
+      'No:' + no,
+      'Filial:' + d.branch,
+      'Sana:' + d.date,
+      'Mijoz:' + d.customer,
+      'Usul:' + d.method,
+      'Tolov:' + fmt(d.paid),
+      'Qoldiq:' + fmt(d.remaining),
+      'Kimdan:' + d.cashier
+    ].join(' | ');
+    const qr = qrUrl(qrText);
+
+    if (mode === 'pdf') {
+      return `<!doctype html><html lang="uz"><head><meta charset="utf-8"><title>Kvitansiya_${no}</title>
+<style>
+  @page{size:A4 portrait;margin:14mm}
+  body{font-family:Arial,sans-serif;color:#0f172a;margin:0}
+  .box{border:1px solid #cbd5e1;padding:22px;max-width:720px;margin:0 auto}
+  .top{display:flex;justify-content:space-between;border-bottom:2px solid #0f172a;padding-bottom:12px}
+  .brand{font-size:24px;font-weight:800}
+  .tag{background:#e0f2fe;color:#0369a1;padding:6px 12px;border-radius:6px;font-weight:700;font-size:13px}
+  table{width:100%;border-collapse:collapse;margin-top:16px}
+  th,td{border:1px solid #cbd5e1;padding:9px 12px;text-align:left;font-size:14px}
+  th{width:40%;background:#f8fafc}
+  .ok td{background:#f0fdf4;color:#166534;font-weight:700}
+  .rem td{background:#fef2f2;color:#991b1b;font-weight:700}
+  .foot{display:flex;justify-content:space-between;align-items:center;margin-top:18px;padding-top:12px;border-top:1px dashed #94a3b8}
+</style></head><body><div class="box">
+  <div class="top">
+    <div><div class="brand">ASIATECH</div><div style="font-size:13px;color:#475569">${d.branch}</div></div>
+    <div class="tag">KVITANSIYA № ${no}</div>
+  </div>
+  <table>
+    <tr><th>Sana</th><td><b>${d.date}</b></td></tr>
+    <tr><th>Mijoz</th><td><b>${d.customer}</b></td></tr>
+    <tr><th>Telefon</th><td>${d.phone || '-'}</td></tr>
+    <tr><th>To'lov usuli / Izoh</th><td><b>${d.method}</b></td></tr>
+    <tr><th>Kim tarafdan (Qabul qildi)</th><td><b>${d.cashier}</b></td></tr>
+    <tr><th>Asosiy qarzi</th><td>${fmt(d.initialDebt)}</td></tr>
+    <tr><th>Jami kirim qilgani</th><td>${fmt(d.totalPaid)}</td></tr>
+    <tr class="ok"><th>To'langan summa</th><td>${fmt(d.paid)}</td></tr>
+    <tr class="rem"><th>Qolgan qarz (Qoldiq)</th><td>${fmt(d.remaining)}</td></tr>
+  </table>
+  <div class="foot">
+    <div style="font-size:13px;line-height:1.6"><b>Mas'ul:</b> ${d.cashier}<br><b>Imzo:</b> _____________________<br>Tel: +998 99 596 61 22</div>
+    <div style="text-align:center"><img id="qr" src="${qr}" style="width:110px;height:110px"><div style="font-size:11px">QR tasdiq</div></div>
+  </div>
+</div></body></html>`;
+    }
+
+    return `<!doctype html><html lang="uz"><head><meta charset="utf-8"><title>Chek_${no}</title>
+<style>
+  @page{size:80mm auto;margin:2mm}
+  body{font-family:'Courier New',monospace;width:74mm;margin:0 auto;color:#000;font-size:12px;line-height:1.38}
+  .c{text-align:center}.b{font-weight:700}.hr{border-top:1px dashed #000;margin:6px 0}
+  .r{display:flex;justify-content:space-between;gap:6px;margin:2px 0}
+  .card{border:1px solid #000;padding:6px;margin:6px 0}
+</style></head><body>
+  <div class="c b" style="font-size:16px">ASIATECH</div>
+  <div class="c">${d.branch}</div>
+  <div class="c">Chek №: ${no}</div>
+  <div class="hr"></div>
+  <div class="r"><span>Sana:</span><span class="b">${d.date}</span></div>
+  <div class="r"><span>Mijoz:</span><span class="b">${d.customer}</span></div>
+  <div class="r"><span>Tel:</span><span>${d.phone || '-'}</span></div>
+  <div class="r"><span>Usul:</span><span class="b">${d.method}</span></div>
+  <div class="r"><span>Kimdan:</span><span class="b">${d.cashier}</span></div>
+  <div class="hr"></div>
+  <div class="r"><span>Asosiy qarz:</span><span>${fmt(d.initialDebt)}</span></div>
+  <div class="r"><span>Jami kirim:</span><span>${fmt(d.totalPaid)}</span></div>
+  <div class="card">
+    <div class="r b"><span>TO'LOV:</span><span>${fmt(d.paid)}</span></div>
+    <div class="r b" style="margin-top:4px"><span>QOLDIQ:</span><span>${fmt(d.remaining)}</span></div>
+  </div>
+  <div class="c" style="margin:8px 0 4px"><img id="qr" src="${qr}" style="width:112px;height:112px"><div style="font-size:10px">QR skaner</div></div>
+  <div class="hr"></div>
+  <div class="c" style="font-size:11px">Rahmat! +998 99 596 61 22</div>
+</body></html>`;
+  }
+
+  function printOut(mode, d) {
+    const old = document.getElementById('asiatech-out-frame');
+    if (old) old.remove();
+    const f = document.createElement('iframe');
+    f.id = 'asiatech-out-frame';
+    f.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;opacity:0;border:0;';
+    document.body.appendChild(f);
+
+    const w = f.contentWindow;
+    w.document.open();
+    w.document.write(renderHtml(mode, d));
+    w.document.close();
+
+    let fired = false;
+    const run = () => {
+      if (fired) return;
+      fired = true;
+      w.focus();
+      w.print();
+      setTimeout(() => f.remove(), 2000);
+    };
+    const img = w.document.getElementById('qr');
+    if (img) {
+      img.onload = () => setTimeout(run, 120);
+      img.onerror = () => setTimeout(run, 120);
+    }
+    setTimeout(run, 1400);
+  }
+
+  function getModal() {
+    const btn = Array.from(document.querySelectorAll('button')).find((b) => /kirim qilish/i.test(b.textContent || ''));
+    if (!btn) return null;
+    let p = btn.parentElement;
+    while (p && p !== document.body) {
+      if (/Asosiy qarzi/i.test(p.innerText || '') && /Qolgan qarzi/i.test(p.innerText || '')) return p;
+      p = p.parentElement;
+    }
+    return null;
+  }
+
+  function readData(row) {
+    const modal = getModal() || document.body;
+    const txt = modal.innerText || '';
+    const lines = txt.split('\n').map((s) => s.trim()).filter(Boolean);
+
+    const customer = lines[0] || 'Mijoz';
+    const phone = ((txt.match(/\+998[\d\s-]{9,15}/) || [])[0] || '').trim();
+    const initialDebt = num((txt.match(/Asosiy qarzi\s*([\d\s]+)/i) || [])[1]);
+    const totalPaid = num((txt.match(/Jami kirim qilgani\s*([\d\s]+)/i) || [])[1]);
+    const remaining = num((txt.match(/Qolgan qarzi\s*([\d\s]+)/i) || [])[1]);
+
+    const inputs = Array.from(modal.querySelectorAll('input'));
+    const amountInp = inputs.find((i) => /summa|kirim/i.test(i.placeholder || ''));
+    const dateInp = inputs.find((i) => /\d{2}\.\d{2}\.\d{4}/.test(i.value || ''));
+    const methodInp = inputs.find((i) => /naqd|click|izoh/i.test(i.placeholder || ''));
+
+    const pageTxt = document.body.innerText || '';
+    const cashier = ((pageTxt.match(/HIMOYDINOV[^\n]*/i) || [])[0] || 'HIMOYDINOV B.').trim();
+    const branch = ((pageTxt.match(/Uzun tumani[^\n]*ASIA TECH/i) || [])[0] || 'Uzun tumani ASIA TECH').trim();
+
+    const cells = row ? Array.from(row.querySelectorAll('td')).map((td) => td.innerText.trim()) : [];
+    const rowPaid = Math.abs(num(cells[3]));
+    const inputPaid = Math.abs(num(amountInp?.value));
+
+    return {
+      customer,
+      phone,
+      date: (cells[1] || dateInp?.value || new Date().toLocaleString('uz-UZ')).trim(),
+      method: (cells[2] || methodInp?.value || 'Naqd').trim(),
+      initialDebt,
+      totalPaid,
+      remaining,
+      paid: row ? (rowPaid || totalPaid) : inputPaid,
+      inputPaid,
+      cashier,
+      branch
+    };
+  }
+
+  function mountButtons() {
+    const modal = getModal();
+    if (!modal) return;
+
+    // 1) "Kirim qilish" yoniga PDF va Chek tugmalari
+    const kirimBtn = Array.from(modal.querySelectorAll('button')).find((b) => /kirim qilish/i.test(b.textContent || ''));
+    if (kirimBtn && !modal.querySelector('[data-asiatech-modal-pdf]')) {
+      const pdfM = document.createElement('button');
+      pdfM.type = 'button';
+      pdfM.textContent = 'PDF';
+      pdfM.dataset.asiatechModalPdf = '1';
+      pdfM.style.cssText = 'background:#16a34a;color:#fff;border:none;padding:8px 12px;border-radius:6px;cursor:pointer;margin-left:6px;font-weight:700;';
+
+      const chekM = document.createElement('button');
+      chekM.type = 'button';
+      chekM.textContent = 'Chek';
+      chekM.dataset.asiatechModalChek = '1';
+      chekM.style.cssText = 'background:#0284c7;color:#fff;border:none;padding:8px 12px;border-radius:6px;cursor:pointer;margin-left:6px;font-weight:700;';
+
+      kirimBtn.insertAdjacentElement('afterend', chekM);
+      kirimBtn.insertAdjacentElement('afterend', pdfM);
+    }
+
+    // 2) Jadval qatorlarida bittadan PDF va Chek tugmasi
+    modal.querySelectorAll('table tr').forEach((tr) => {
+      const del = Array.from(tr.querySelectorAll('button')).find((b) => /o['’]?chirish/i.test(b.textContent || ''));
+      if (!del) return;
+      tr.querySelectorAll('[data-asiatech-row]').forEach((el) => el.remove());
+
+      const pBtn = document.createElement('button');
+      pBtn.type = 'button';
+      pBtn.textContent = 'PDF';
+      pBtn.dataset.asiatechRow = 'pdf';
+      pBtn.style.cssText = 'background:#16a34a;color:#fff;border:none;padding:5px 9px;border-radius:4px;cursor:pointer;margin-right:5px;font-weight:600;';
+
+      const cBtn = document.createElement('button');
+      cBtn.type = 'button';
+      cBtn.textContent = 'Chek';
+      cBtn.dataset.asiatechRow = 'chek';
+      cBtn.style.cssText = 'background:#0284c7;color:#fff;border:none;padding:5px 9px;border-radius:4px;cursor:pointer;margin-right:5px;font-weight:600;';
+
+      del.parentElement.insertBefore(pBtn, del);
+      del.parentElement.insertBefore(cBtn, del);
+    });
+  }
+
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+
+    if (btn.dataset.asiatechModalPdf) {
+      e.preventDefault();
+      const d = readData(null);
+      printOut('pdf', { ...d, paid: d.inputPaid || d.totalPaid });
+      return;
+    }
+    if (btn.dataset.asiatechModalChek) {
+      e.preventDefault();
+      const d = readData(null);
+      printOut('chek', { ...d, paid: d.inputPaid || d.totalPaid });
+      return;
+    }
+    if (btn.dataset.asiatechRow) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      printOut(btn.dataset.asiatechRow, readData(btn.closest('tr')));
+      return;
+    }
+
+    if (/kirim qilish/i.test(btn.textContent || '')) {
+      const snap = readData(null);
+      if (!snap.inputPaid) return;
+      setTimeout(() => {
+        const after = readData(null);
+        mountButtons();
+        printOut('chek', {
+          ...after,
+          date: snap.date,
+          method: snap.method,
+          paid: snap.inputPaid,
+          totalPaid: after.totalPaid || snap.totalPaid + snap.inputPaid
+        });
+      }, 450);
+    }
+  }, true);
+
+  new MutationObserver(mountButtons).observe(document.body, { childList: true, subtree: true });
+  mountButtons();
+})();
 
   </script>
 </body>
