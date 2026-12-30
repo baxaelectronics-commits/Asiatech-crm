@@ -33929,6 +33929,85 @@
   obs.observe(document.documentElement, { childList: true, subtree: true });
   setTimeout(function () { obs.disconnect(); }, 4000);
 })();
+(function () {
+  if (window.__asiatechStaticLogoV1) return;
+  window.__asiatechStaticLogoV1 = true;
+
+  var STYLE_ID = "at-static-logo-style";
+  var LOGO_ID = "at-static-logo";
+
+  if (!document.getElementById(STYLE_ID)) {
+    var st = document.createElement("style");
+    st.id = STYLE_ID;
+    st.textContent =
+      "#" + LOGO_ID + " {" +
+        "display: inline-flex;" +
+        "align-items: center;" +
+        "gap: 8px;" +
+        "padding: 5px 14px;" +
+        "margin-right: 10px;" +
+        "border-radius: 6px;" +
+        "border: 1px solid rgba(255,255,255,0.35);" +
+        "background: linear-gradient(135deg, #0b192c 0%, #1d4ed8 65%, #0284c7 100%);" +
+        "color: #ffffff;" +
+        "font-size: 16px;" +
+        "font-weight: 900;" +
+        "letter-spacing: 0.06em;" +
+        "text-transform: uppercase;" +
+        "line-height: 1;" +
+        "white-space: nowrap;" +
+        "cursor: pointer;" +
+        "flex-shrink: 0;" +
+      "}" +
+      "#" + LOGO_ID + " span {" +
+        "display: inline-flex;" +
+        "align-items: center;" +
+        "justify-content: center;" +
+        "width: 24px;" +
+        "height: 24px;" +
+        "border-radius: 5px;" +
+        "background: rgba(255,255,255,0.18);" +
+        "font-size: 13px;" +
+      "}";
+    document.head.appendChild(st);
+  }
+
+  function mountLogo() {
+    if (document.getElementById(LOGO_ID)) return;
+    var topBar = document.getElementById("ms-top-bar");
+    if (!topBar) return;
+
+    var nav = topBar.querySelector(".top-nav") || topBar;
+    var oldHome = document.getElementById("ms-home-btn");
+
+    var logo = document.createElement("button");
+    logo.type = "button";
+    logo.id = LOGO_ID;
+    logo.title = "ASIATECH CRM";
+    logo.innerHTML = "<span>A</span>ASIATECH CRM";
+    logo.addEventListener("click", function () {
+      if (oldHome) {
+        oldHome.click();
+      } else {
+        var salesBtn = topBar.querySelector('[data-top="sales"]');
+        if (salesBtn) salesBtn.click();
+      }
+    });
+
+    if (oldHome) {
+      oldHome.style.display = "none";
+      nav.insertBefore(logo, oldHome);
+    } else {
+      nav.insertBefore(logo, nav.firstChild);
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", mountLogo, { once: true });
+  } else {
+    mountLogo();
+  }
+})();
 
   </script>
 </body>
