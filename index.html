@@ -33857,6 +33857,78 @@
   setTimeout(removeInjectedAuth, 100);
   setTimeout(removeInjectedAuth, 500);
 })();
+(function () {
+  if (window.__asiatechNoPasswordEntryV1) return;
+  window.__asiatechNoPasswordEntryV1 = true;
+
+  var ids = [
+    "at-login-gate",
+    "asiatech-auth-addon",
+    "asiatech-otp-gate",
+    "asiatech-strict-gate",
+    "asiatech-recovery-gate",
+    "asiatech-clear-blur-style",
+    "asiatech-gate-input-fix-style",
+    "asiatech-chek-frame",
+    "asiatech-auth-modal",
+    "asiatech-login-overlay"
+  ];
+
+  var flags = [
+    "__asiatechAuthAddonV1",
+    "__asiatechAutoLoginV1",
+    "__asiatechStrictAuthV1",
+    "__asiatechGateInputFixV1",
+    "__asiatechGateInputFixV2",
+    "__asiatechClearBlurGate",
+    "__asiatechOtpOrLoginGate",
+    "__asiatechCleanGateRecovery",
+    "__asiatechRemoveRegisterTabV1",
+    "__asiatechRemoveOldAuthStepsV1",
+    "__asiatechSingleGateV1",
+    "__asiatechRemoveAuthModalV1",
+    "__asiatechTgAuthLogger",
+    "__asiatechCleanupAuthCodeV1"
+  ];
+
+  function unlockWithoutPassword() {
+    sessionStorage.setItem("asiatech_crm_session_v1", JSON.stringify({
+      login: "admin",
+      role: "Admin",
+      bypassed: true,
+      expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000
+    }));
+
+    ids.forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.remove();
+    });
+
+    flags.forEach(function (k) {
+      if (k === "__asiatechNoPasswordEntryV1") return;
+      try { delete window[k]; } catch (e) { window[k] = undefined; }
+    });
+
+    document.querySelectorAll("div, section, aside").forEach(function (el) {
+      if (el.id === "at-buyurtma-modal" || el.id === "at-tovarlar-view") return;
+      var txt = (el.innerText || "").trim();
+      var cs = getComputedStyle(el);
+      var isModal = /Kirish va Ro['’]yxatdan o['’]tish|ASIA TECH CRM\s*[—-]\s*Kirish|Parol esdan chiqdimi/i.test(txt);
+      var isOverlay = cs.position === "fixed" && el.offsetWidth >= window.innerWidth * 0.6 && el.offsetHeight >= window.innerHeight * 0.6;
+      if (isModal && isOverlay) el.remove();
+    });
+
+    document.body.style.overflow = "";
+    document.body.style.filter = "none";
+    document.documentElement.style.overflow = "";
+  }
+
+  unlockWithoutPassword();
+
+  var obs = new MutationObserver(unlockWithoutPassword);
+  obs.observe(document.documentElement, { childList: true, subtree: true });
+  setTimeout(function () { obs.disconnect(); }, 4000);
+})();
 
   </script>
 </body>
