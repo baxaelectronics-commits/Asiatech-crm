@@ -34226,6 +34226,152 @@
     }
   }, false);
 })();
+(function () {
+  if (window.__asiatechDeepActionsFixV1) return;
+  window.__asiatechDeepActionsFixV1 = true;
+
+  var STYLE_ID = "at-deep-actions-style";
+  var st = document.getElementById(STYLE_ID) || document.createElement("style");
+  st.id = STYLE_ID;
+  st.textContent =
+    "#at-buyurtma-modal, #at-tovarlar-view, .modal, [class*='modal'] {" +
+      "pointer-events: auto !important;" +
+    "}" +
+    "#at-buyurtma-modal button, #at-buyurtma-modal input, #at-tovarlar-view button, #at-tovarlar-view input, #ms-main-area tr[data-id], #ms-main-area tbody tr {" +
+      "pointer-events: auto !important;" +
+      "cursor: pointer;" +
+    "}";
+  if (!st.parentElement) document.head.appendChild(st);
+
+  function closeActiveModalOrGoBack(origin) {
+    // 1. Ochiq modalni yopish (Yopish / Orqaga / x)
+    var modals = Array.from(document.querySelectorAll("div, section")).filter(function (el) {
+      if (!el || el.id === "ms-main-area" || el.id === "ms-top-bar") return false;
+      var cs = getComputedStyle(el);
+      var isModal =
+        (cs.position === "fixed" || cs.position === "absolute") &&
+        parseInt(cs.zIndex || "0", 10) >= 500 &&
+        el.offsetWidth > 260 &&
+        el.offsetHeight > 180 &&
+        cs.display !== "none";
+      return isModal;
+    });
+
+    if (modals.length) {
+      var topModal = modals[modals.length - 1];
+      var closeBtn = Array.from(topModal.querySelectorAll("button")).find(function (b) {
+        var t = (b.innerText || "").trim().toLowerCase();
+        return t === "yopish" || t === "orqaga" || t === "bekor qilish" || t === "×" || t === "x";
+      });
+      if (closeBtn && origin !== closeBtn) {
+        closeBtn.click();
+        return true;
+      }
+      topModal.style.display = "none";
+      return true;
+    }
+
+    // 2. Tovarlar ko'rinishidan Sotuvlarga qaytish
+    var prodView = document.getElementById("at-tovarlar-view");
+    if (prodView && getComputedStyle(prodView).display !== "none") {
+      prodView.style.display = "none";
+      var salesBtn = document.querySelector('#ms-top-bar [data-top="sales"]');
+      if (salesBtn) salesBtn.click();
+      return true;
+    }
+
+    return false;
+  }
+
+  function showDebtDetails(row) {
+    var cells = Array.from(row.children);
+    var name = ((cells[0] && cells[0].innerText) || "Mijoz").trim();
+    var phone = ((cells[1] && cells[1].innerText) || "-").trim();
+    var addr = ((cells[2] && cells[2].innerText) || "-").trim();
+    var days = ((cells[3] && cells[3].innerText) || "-").trim();
+    var debt = ((cells[4] && cells[4].innerText) || "0").trim();
+
+    var old = document.getElementById("at-debt-info-modal");
+    if (old) old.remove();
+
+    var box = document.createElement("div");
+    box.id = "at-debt-info-modal";
+    box.style.cssText =
+      "position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,0.55);display:flex;align-items:center;justify-content:center;padding:16px;";
+    box.innerHTML =
+      "<div style='background:#fff;color:#0f172a;max-width:440px;width:100%;border-radius:10px;padding:18px 20px;box-shadow:0 20px 50px rgba(0,0,0,0.3);font-family:Arial,sans-serif;'>" +
+        "<div style='display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;'>" +
+          "<strong style='font-size:16px;'>Qarzdor ma’lumoti</strong>" +
+          "<button type='button' id='at-debt-close-btn' style='padding:4px 10px;cursor:pointer;'>Yopish</button>" +
+        "</div>" +
+        "<p style='margin:6px 0;'><b>Mijoz:</b> " + name.replace(/\n/g, " — ") + "</p>" +
+        "<p style='margin:6px 0;'><b>Telefon:</b> " + phone + "</p>" +
+        "<p style='margin:6px 0;'><b>Manzil:</b> " + addr + "</p>" +
+        "<p style='margin:6px 0;'><b>Muddat:</b> " + days + "</p>" +
+        "<p style='margin:6px 0;'><b>Qarzdorlik:</b> " + debt + "</p>" +
+      "</div>";
+    document.body.appendChild(box);
+    box.addEventListener("click", function (ev) {
+      if (ev.target === box || ev.target.id === "at-debt-close-btn") box.remove();
+    });
+  }
+
+  function filterDebtTable(query) {
+    var q = (query || "").trim().toLowerCase();
+    var tables = Array.from(document.querySelectorAll("#ms-main-area table"));
+    tables.forEach(function (tbl) {
+      var rows = Array.from(tbl.querySelectorAll("tbody tr"));
+      rows.forEach(function (tr) {
+        var txt = (tr.innerText || "").toLowerCase();
+        tr.style.display = !q || txt.indexOf(q) !== -1 ? "" : "none";
+      });
+    });
+  }
+
+  // 1. Qarzdor qidirish inputlarini jonli ulash
+  document.addEventListener("input", function (e) {
+    var inp = e.target;
+    if (!inp || inp.tagName !== "INPUT") return;
+    var ph = (inp.placeholder || "").toLowerCase();
+    if (ph.indexOf("mijoz") !== -1 || ph.indexOf("qidir") !== -1 || ph.indexOf("telefon") !== -1) {
+      filterDebtTable(inp.value);
+    }
+  }, true);
+
+  // 2. Orqaga qaytish, Mahsulot ustiga bosish va Qarzdor ma'lumotini ko'rish
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest && e.target.closest("button, a, [role='button']");
+    if (btn) {
+      var txt = (btn.innerText || btn.textContent || "").trim().toLowerCase();
+      if (txt === "orqaga" || txt === "iziga qaytish" || txt === "ortga" || txt === "yopish") {
+        if (closeActiveModalOrGoBack(btn)) return;
+      }
+      if (txt === "tozalash") {
+        var wrap = btn.closest("#ms-main-area") || document;
+        wrap.querySelectorAll("input").forEach(function (i) {
+          i.value = "";
+          i.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        filterDebtTable("");
+        return;
+      }
+    }
+
+    // Mahsulot / buyurtma qatori bosilganda ochish
+    var row = e.target.closest && e.target.closest("tbody tr");
+    if (row && !e.target.closest("button, a, input, select")) {
+      var isDebtRow = /so['’]m/i.test(row.innerText || "") && !row.closest("#at-tovarlar-view");
+      if (isDebtRow) {
+        showDebtDetails(row);
+        return;
+      }
+      var rowId = row.getAttribute("data-id") || row.getAttribute("data-order-id");
+      if (rowId && typeof window.AT_OPEN_ORDER === "function") {
+        window.AT_OPEN_ORDER(rowId);
+      }
+    }
+  }, false);
+})();
 
   </script>
 </body>
