@@ -31958,6 +31958,238 @@
   observer.observe(document.body, { childList: true, subtree: true });
   injectChekButtons();
 })();
+    (function () {
+  if (window.__asiatechFullReceiptQR) return;
+  window.__asiatechFullReceiptQR = true;
+
+  const parseSum = (v) => Number(String(v || '0').replace(/[^\d-]/g, '')) || 0;
+  const fmt = (n) => Math.abs(Number(n || 0)).toLocaleString('ru-RU') + " so'm";
+
+  function printReceipt(d) {
+    const receiptNo = Math.floor(100000 + Math.random() * 900000);
+
+    // QR kod ichidagi ma'lumot (skaner qilinganda telefonda chiqadi)
+    const qrText = [
+      `ASIATECH CHEK #${receiptNo}`,
+      `Filial: ${d.branch}`,
+      `Sana: ${d.date}`,
+      `Mijoz: ${d.customer}`,
+      `To'lov: ${fmt(d.paid)}`,
+      `Qolgan qarz: ${fmt(d.remaining)}`,
+      `Qabul qildi: ${d.cashier}`,
+      `Telegram: https://t.me/Asiatech_uz_bot`
+    ].join('\n');
+
+    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&margin=2&data=${encodeURIComponent(qrText)}`;
+
+    const html = `<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <title>Chek #${receiptNo}</title>
+  <style>
+    @page { size: 80mm auto; margin: 2mm; }
+    body {
+      font-family: 'Courier New', Courier, monospace;
+      width: 74mm;
+      margin: 0 auto;
+      padding: 6px 2px;
+      color: #000;
+      font-size: 12px;
+      line-height: 1.4;
+    }
+    .c { text-align: center; }
+    .b { font-weight: bold; }
+    .hr { border-top: 1px dashed #000; margin: 6px 0; }
+    .r { display: flex; justify-content: space-between; gap: 6px; margin: 3px 0; }
+    .box { border: 1px solid #000; padding: 6px; margin: 6px 0; }
+    .qr-wrap { text-align: center; margin: 8px 0 4px; }
+    .qr-wrap img { width: 115px; height: 115px; display: inline-block; }
+  </style>
+</head>
+<body>
+  <div class="c b" style="font-size:16px;">ASIATECH</div>
+  <div class="c">Electronics • Savdo va Ombor</div>
+  <div class="c b">${d.branch}</div>
+  <div class="c">Chek №: ${receiptNo}</div>
+  <div class="hr"></div>
+  <div class="r"><span>Sana:</span><span class="b">${d.date}</span></div>
+  <div class="r"><span>Mijoz:</span><span class="b">${d.customer}</span></div>
+  <div class="r"><span>Tel:</span><span>${d.phone}</span></div>
+  <div class="r"><span>To'lov turi:</span><span>${d.note}</span></div>
+  <div class="r"><span>Qabul qildi:</span><span class="b">${d.cashier}</span></div>
+  <div class="hr"></div>
+  <div class="r"><span>Asosiy qarzi:</span><span>${fmt(d.initialDebt)}</span></div>
+  <div class="r"><span>Jami to'lagani:</span><span>${fmt(d.totalPaid)}</span></div>
+  <div class="box">
+    <div class="r b"><span>TO'LANGAN SUMMA:</span><span>${fmt(d.paid)}</span></div>
+    <div class="r b" style="font-size:13px;margin-top:4px;"><span>QOLGAN QARZ:</span><span>${fmt(d.remaining)}</span></div>
+  </div>
+  <div class="qr-wrap">
+    <img id="qr-img" src="${qrUrl}" alt="QR Code">
+    <div style="font-size:10px;margin-top:2px;">Chekni tekshirish uchun QR kodni skanerlang</div>
+  </div>
+  <div class="hr"></div>
+  <div class="c" style="font-size:11px;">To'lovingiz uchun rahmat!<br>Tel: +998 99 596 61 22</div>
+</body>
+</html>`;
+
+    const oldFrame = document.getElementById('asiatech-print-frame');
+    if (oldFrame) oldFrame.remove();
+
+    const iframe = document.createElement('iframe');
+    iframe.id = 'asiatech-print-frame';
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+    document.body.appendChild(iframe);
+
+    const win = iframe.contentWindow;
+    const doc = win.document;
+    doc.open();
+    doc.write(html);
+    doc.close();
+
+    // QR rasm yuklanib bo'lgach chop etish oynasini ochish
+    const triggerPrint = () => {
+      if (win.__printed) return;
+      win.__printed = true;
+      win.focus();
+      win.print();
+    };
+
+    const img = doc.getElementById('qr-img');
+    if (img) {
+      img.onload = () => setTimeout(triggerPrint, 150);
+      img.onerror = () => setTimeout(triggerPrint, 150);
+    }
+    setTimeout(triggerPrint, 1200);
+  }
+
+  function findModalBox() {
+    const kirimBtn = Array.from(document.querySelectorAll('button')).find((b) =>
+      /kirim qilish/i.test(b.textContent || '')
+    );
+    if (!kirimBtn) return null;
+    let el = kirimBtn.parentElement;
+    while (el && el !== document.body) {
+      if (/Asosiy qarzi/i.test(el.innerText || '')) return el;
+      el = el.parentElement;
+    }
+    return document.body;
+  }
+
+  function readModalData(row) {
+    const modal = findModalBox() || document.body;
+    const text = modal.innerText || '';
+    const lines = text.split('\n').map((s) => s.trim()).filter(Boolean);
+
+    const customer = lines[0] || 'Mijoz';
+    const phone = (text.match(/\+998[\d\s-]{9,15}/) || [''])[0].trim();
+
+    const initialDebt = parseSum((text.match(/Asosiy qarzi\s*([\d\s]+)/i) || [])[1]);
+    const totalPaid = parseSum((text.match(/Jami kirim qilgani\s*([\d\s]+)/i) || [])[1]);
+    const remaining = parseSum((text.match(/Qolgan qarzi\s*([\d\s]+)/i) || [])[1]);
+
+    const inputs = Array.from(modal.querySelectorAll('input'));
+    const amountInput = inputs.find((i) => /summa|kirim/i.test(i.placeholder || ''));
+    const dateInput = inputs.find((i) => /\d{2}\.\d{2}\.\d{4}/.test(i.value || ''));
+    const noteInput = inputs.find((i) => /naqd|click|izoh/i.test(i.placeholder || ''));
+
+    const pageText = document.body.innerText || '';
+    const cashier = (pageText.match(/HIMOYDINOV[^\n]*/i) || ['HIMOYDINOV B.'])[0].trim();
+    const branch = (pageText.match(/Uzun tumani[^\n]*ASIA TECH/i) || ['Uzun tumani ASIA TECH'])[0].trim();
+
+    const cells = row ? Array.from(row.querySelectorAll('td')).map((td) => td.innerText.trim()) : [];
+
+    return {
+      customer,
+      phone,
+      initialDebt,
+      totalPaid,
+      remaining,
+      inputAmount: Math.abs(parseSum(amountInput?.value)),
+      date: (cells[1] || dateInput?.value || new Date().toLocaleString('uz-UZ')).trim(),
+      note: (cells[2] || noteInput?.value || 'Naqd').trim(),
+      rowPaid: Math.abs(parseSum(cells[3])),
+      cashier,
+      branch,
+    };
+  }
+
+  function injectChekButtons() {
+    const modal = findModalBox();
+    if (!modal) return;
+    modal.querySelectorAll('table tr').forEach((tr) => {
+      const delBtn = Array.from(tr.querySelectorAll('button')).find((b) =>
+        /o['’]?chirish/i.test(b.textContent || '')
+      );
+      if (!delBtn || tr.querySelector('.asiatech-chek-btn')) return;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'asiatech-chek-btn';
+      btn.textContent = 'Chek';
+      btn.style.cssText =
+        'background:#0284c7;color:#fff;border:none;padding:5px 10px;border-radius:4px;cursor:pointer;margin-right:6px;font-weight:600;';
+      delBtn.parentElement.insertBefore(btn, delBtn);
+    });
+  }
+
+  document.addEventListener(
+    'click',
+    (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      const label = (btn.textContent || '').trim();
+
+      if (/^chek$/i.test(label) && btn.closest('tr')) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const d = readModalData(btn.closest('tr'));
+        printReceipt({
+          customer: d.customer,
+          phone: d.phone,
+          date: d.date,
+          note: d.note,
+          initialDebt: d.initialDebt,
+          paid: d.rowPaid || d.totalPaid,
+          totalPaid: d.totalPaid,
+          remaining: d.remaining,
+          cashier: d.cashier,
+          branch: d.branch,
+        });
+        return;
+      }
+
+      if (/kirim qilish/i.test(label)) {
+        const before = readModalData(null);
+        if (!before.inputAmount) return;
+
+        setTimeout(() => {
+          const after = readModalData(null);
+          injectChekButtons();
+          printReceipt({
+            customer: after.customer || before.customer,
+            phone: after.phone || before.phone,
+            date: before.date,
+            note: before.note,
+            initialDebt: after.initialDebt || before.initialDebt,
+            paid: before.inputAmount,
+            totalPaid: after.totalPaid || before.totalPaid + before.inputAmount,
+            remaining: after.remaining,
+            cashier: after.cashier,
+            branch: after.branch,
+          });
+        }, 400);
+      }
+    },
+    true
+  );
+
+  const observer = new MutationObserver(() => injectChekButtons());
+  observer.observe(document.body, { childList: true, subtree: true });
+  injectChekButtons();
+})();
+
   </script>
 </body>
 </html>
