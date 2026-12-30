@@ -33735,6 +33735,68 @@
   setTimeout(unlockGate, 200);
   setTimeout(unlockGate, 800);
 })();
+(function () {
+  if (window.__asiatechRemoveAuthModalV1) return;
+  window.__asiatechRemoveAuthModalV1 = true;
+
+  function findAuthModalRoot(el) {
+    let cur = el;
+    while (cur && cur !== document.body && cur !== document.documentElement) {
+      const txt = (cur.innerText || '').trim();
+      const hasTitle = /ASIA TECH\s*[—-]\s*Kirish va Ro['’]yxatdan o['’]tish/i.test(txt);
+      const hasPass = !!cur.querySelector('input[type="password"]');
+      const cs = getComputedStyle(cur);
+      const isOverlay =
+        cs.position === 'fixed' ||
+        cs.position === 'sticky' ||
+        (cur.parentElement && getComputedStyle(cur.parentElement).position === 'fixed');
+
+      if (hasTitle && hasPass && isOverlay) {
+        return cur.parentElement && getComputedStyle(cur.parentElement).position === 'fixed'
+          ? cur.parentElement
+          : cur;
+      }
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+
+  function removeAuthModal() {
+    const candidates = Array.from(document.querySelectorAll('h1,h2,h3,h4,div,span,button')).filter((el) =>
+      /Kirish va Ro['’]yxatdan o['’]tish/i.test((el.textContent || '').trim())
+    );
+
+    candidates.forEach((el) => {
+      const root = findAuthModalRoot(el) || el.closest('[class*="modal"], [class*="overlay"], [role="dialog"]');
+      if (root && root !== document.body && root !== document.documentElement) {
+        root.remove();
+      }
+    });
+
+    // Sahifada qolgan xira fonni tozalash
+    document.querySelectorAll('div').forEach((div) => {
+      const cs = getComputedStyle(div);
+      const txt = (div.innerText || '').trim();
+      if (cs.position === 'fixed' && !txt && div.offsetWidth >= window.innerWidth * 0.8) {
+        const hasBlur = (cs.backdropFilter && cs.backdropFilter.includes('blur')) || (cs.filter && cs.filter.includes('blur'));
+        if (hasBlur) div.remove();
+      }
+    });
+  }
+
+  removeAuthModal();
+
+  const observer = new MutationObserver(() => removeAuthModal());
+  observer.observe(document.documentElement, { childList: true, subtree: true });
+
+  // Agar sahifa ichidagi boshqa skript kechikib ochsa, qisqa vaqt ushlab turadi
+  let ticks = 0;
+  const timer = setInterval(() => {
+    removeAuthModal();
+    ticks += 1;
+    if (ticks >= 20) clearInterval(timer);
+  }, 250);
+})();
 
   </script>
 </body>
