@@ -34059,6 +34059,66 @@
   var obs = new MutationObserver(mountHeroLogo);
   obs.observe(document.documentElement, { childList: true, subtree: true });
 })();
+(function () {
+  var ids = [
+    "at-blur-text-overlay",
+    "at-blur-text-style",
+    "asiatech-clear-blur-style",
+    "asiatech-gate-input-fix-style"
+  ];
+  ids.forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.remove();
+  });
+
+  document.body.classList.remove("at-blur-mode");
+  document.documentElement.classList.remove("at-blur-mode");
+
+  var fixStyle = document.getElementById("at-unblur-only-style");
+  if (!fixStyle) {
+    fixStyle = document.createElement("style");
+    fixStyle.id = "at-unblur-only-style";
+    document.head.appendChild(fixStyle);
+  }
+  fixStyle.textContent =
+    "html, body, #ms-top-bar, #ms-sub-tabs, #ms-main-area, #at-tovarlar-view, #at-buyurtma-modal, .grid-card, table {" +
+      "filter: none !important;" +
+      "-webkit-filter: none !important;" +
+      "backdrop-filter: none !important;" +
+      "-webkit-backdrop-filter: none !important;" +
+      "pointer-events: auto !important;" +
+    "}";
+
+  function cleanBlur() {
+    [document.documentElement, document.body].forEach(function (node) {
+      if (!node || !node.style) return;
+      node.style.removeProperty("filter");
+      node.style.removeProperty("-webkit-filter");
+      node.style.removeProperty("backdrop-filter");
+      node.style.removeProperty("-webkit-backdrop-filter");
+    });
+
+    document.querySelectorAll("div, section, aside, main, header").forEach(function (el) {
+      if (!el.style) return;
+      var f = (el.style.filter || "") + (el.style.backdropFilter || "");
+      if (f.indexOf("blur") !== -1) {
+        el.style.filter = "none";
+        el.style.backdropFilter = "none";
+      }
+      var cs = getComputedStyle(el);
+      var isOverlay = cs.position === "fixed" && el.offsetWidth >= window.innerWidth * 0.8 && el.offsetHeight >= window.innerHeight * 0.8;
+      var hasBlur = (cs.backdropFilter && cs.backdropFilter.indexOf("blur") !== -1) || (cs.filter && cs.filter.indexOf("blur") !== -1);
+      if (isOverlay && hasBlur && el.id !== "at-buyurtma-modal") {
+        el.remove();
+      }
+    });
+  }
+
+  cleanBlur();
+  var obs = new MutationObserver(cleanBlur);
+  obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class"] });
+  setTimeout(function () { obs.disconnect(); }, 5000);
+})();
 
   </script>
 </body>
