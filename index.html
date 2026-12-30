@@ -34044,6 +34044,101 @@
 
   window.__asiatechBlurTextOverlayV1 = false;
 })();
+(function () {
+  if (window.__asiatechTopBannerV1) return;
+  window.__asiatechTopBannerV1 = true;
+
+  var STYLE_ID = "at-top-banner-style";
+  var BANNER_ID = "at-top-brand-banner";
+
+  if (!document.getElementById(STYLE_ID)) {
+    var st = document.createElement("style");
+    st.id = STYLE_ID;
+    st.textContent =
+      "#ms-top-bar {" +
+        "min-height: 54px !important;" +
+        "height: auto !important;" +
+        "padding: 4px 10px !important;" +
+        "align-items: center !important;" +
+        "overflow-x: auto !important;" +
+      "}" +
+      "#ms-top-bar .top-nav {" +
+        "display: flex !important;" +
+        "align-items: center !important;" +
+        "gap: 4px !important;" +
+        "flex-wrap: nowrap !important;" +
+      "}" +
+      "#" + BANNER_ID + " {" +
+        "display: inline-flex !important;" +
+        "align-items: center !important;" +
+        "gap: 8px !important;" +
+        "padding: 6px 14px !important;" +
+        "margin-right: 8px !important;" +
+        "border-radius: 6px !important;" +
+        "background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%) !important;" +
+        "border: 1px solid rgba(255, 255, 255, 0.35) !important;" +
+        "color: #ffffff !important;" +
+        "font-size: 18px !important;" +
+        "font-weight: 900 !important;" +
+        "letter-spacing: 0.06em !important;" +
+        "text-transform: uppercase !important;" +
+        "line-height: 1 !important;" +
+        "white-space: nowrap !important;" +
+        "cursor: pointer !important;" +
+        "box-shadow: 0 3px 10px rgba(15, 23, 42, 0.35) !important;" +
+        "flex-shrink: 0 !important;" +
+      "}" +
+      "#" + BANNER_ID + " .at-banner-dot {" +
+        "width: 9px;" +
+        "height: 9px;" +
+        "border-radius: 50%;" +
+        "background: #38bdf8;" +
+        "box-shadow: 0 0 8px #38bdf8;" +
+      "}";
+    document.head.appendChild(st);
+  }
+
+  function applyBanner() {
+    var topBar = document.getElementById("ms-top-bar");
+    if (!topBar) return;
+
+    var nav = topBar.querySelector(".top-nav") || topBar;
+    var oldBtn = document.getElementById("ms-home-btn");
+    var banner = document.getElementById(BANNER_ID);
+
+    if (!banner) {
+      banner = document.createElement("button");
+      banner.type = "button";
+      banner.id = BANNER_ID;
+      banner.title = "Asiatech crm — Bosh sahifa";
+      banner.innerHTML = "<span class='at-banner-dot'></span><span>Asiatech crm</span>";
+      banner.addEventListener("click", function () {
+        if (oldBtn) {
+          oldBtn.click();
+        } else {
+          var salesBtn = topBar.querySelector('[data-top="sales"]');
+          if (salesBtn) salesBtn.click();
+        }
+      });
+    }
+
+    if (oldBtn) {
+      oldBtn.style.setProperty("display", "none", "important");
+      if (banner.parentElement !== nav || nav.firstElementChild !== banner) {
+        nav.insertBefore(banner, oldBtn);
+      }
+    } else if (banner.parentElement !== nav) {
+      nav.insertBefore(banner, nav.firstChild);
+    }
+  }
+
+  applyBanner();
+
+  var observer = new MutationObserver(function () {
+    applyBanner();
+  });
+  observer.observe(document.documentElement, { childList: true, subtree: true });
+})();
 
   </script>
 </body>
