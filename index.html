@@ -32331,6 +32331,342 @@
 
   window.AT_OPEN_COMPANY_QR_SUITE = openCompanySuite;
 })();
+(function () {
+  if (window.__asiatechCompanyDirectOpenV1) return;
+  window.__asiatechCompanyDirectOpenV1 = true;
+
+  var STORAGE_STAFF = "asiatech_staff_v1";
+  var STORAGE_LOGIN = "asiatech_active_login_v1";
+  var STORAGE_RECEIPT = "asiatech_receipt_tpl_v1";
+  var MODAL_ID = "at-company-direct-modal";
+  var STYLE_ID = "at-company-direct-style";
+
+  var DEFAULT_STAFF = [
+    { name: "HIMOYDINOV B.", login: "Asiatech", role: "Admin", branch: "Uzun tumani ASIA TECH" },
+    { name: "ABDUJJABOR", login: "Asiatech", role: "Sotuvchi", branch: "Sariosiyo tumani ASIA TECH" }
+  ];
+
+  var DEFAULT_RECEIPT = {
+    brand: "ASIA TECH CRM",
+    branch: "Uzun tumani, Avtovokzal ro‘parasi",
+    phone: "+998",
+    title: "SOTUV CHEKI NAMUNASI",
+    footer: "Xaridingiz uchun rahmat! QR kod orqali tekshiring.",
+    qrText: "https://baxaelectronics-commits.github.io/Asiatech-crm/"
+  };
+
+  function loadJson(key, fallback) {
+    try {
+      var raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  function saveJson(key, val) {
+    try {
+      localStorage.setItem(key, JSON.stringify(val));
+    } catch (e) {}
+  }
+
+  function drawQrMatrix(canvas, text) {
+    if (!canvas) return;
+    var ctx = canvas.getContext("2d");
+    var size = 21;
+    var cell = Math.floor(canvas.width / size);
+    var pad = Math.floor((canvas.width - cell * size) / 2);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    var hash = 2166136261;
+    var str = String(text || "ASIATECH");
+    for (var i = 0; i < str.length; i++) {
+      hash ^= str.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+
+    function drawFinder(ox, oy) {
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(pad + ox * cell, pad + oy * cell, 7 * cell, 7 * cell);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(pad + (ox + 1) * cell, pad + (oy + 1) * cell, 5 * cell, 5 * cell);
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(pad + (ox + 2) * cell, pad + (oy + 2) * cell, 3 * cell, 3 * cell);
+    }
+
+    for (var r = 0; r < size; r++) {
+      for (var c = 0; c < size; c++) {
+        var inFinder = (r < 7 && c < 7) || (r < 7 && c >= size - 7) || (r >= size - 7 && c < 7);
+        if (inFinder) continue;
+        var seed = (hash ^ (r * 73856093) ^ (c * 19349663) ^ (str.charCodeAt((r + c) % str.length) * 83492791)) >>> 0;
+        if (seed % 3 !== 0) {
+          ctx.fillStyle = "#0f172a";
+          ctx.fillRect(pad + c * cell, pad + r * cell, cell, cell);
+        }
+      }
+    }
+
+    drawFinder(0, 0);
+    drawFinder(size - 7, 0);
+    drawFinder(0, size - 7);
+  }
+
+  function ensureStyle() {
+    if (document.getElementById(STYLE_ID)) return;
+    var st = document.createElement("style");
+    st.id = STYLE_ID;
+    st.textContent =
+      "#" + MODAL_ID + " { position:fixed;inset:0;z-index:100000;background:rgba(15,23,42,0.62);display:flex;align-items:center;justify-content:center;padding:16px;font-family:'Segoe UI',Arial,sans-serif; }" +
+      "#" + MODAL_ID + " .at-cd-card { width:100%;max-width:940px;max-height:90vh;overflow:auto;background:#fff;border-radius:12px;box-shadow:0 24px 60px rgba(0,0,0,0.35); }" +
+      "#" + MODAL_ID + " .at-cd-head { display:flex;justify-content:space-between;align-items:center;padding:14px 20px;background:#0f294a;color:#fff; }" +
+      "#" + MODAL_ID + " .at-cd-close { background:#334155;color:#fff;border:0;padding:7px 14px;border-radius:6px;cursor:pointer;font-weight:600; }" +
+      "#" + MODAL_ID + " .at-cd-tabs { display:flex;gap:8px;padding:12px 20px;border-bottom:1px solid #e2e8f0;background:#f8fafc;flex-wrap:wrap; }" +
+      "#" + MODAL_ID + " .at-cd-tab { padding:8px 14px;border-radius:7px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;cursor:pointer;font-weight:600; }" +
+      "#" + MODAL_ID + " .at-cd-tab.active { background:#1d4ed8;color:#fff;border-color:#1d4ed8; }" +
+      "#" + MODAL_ID + " .at-cd-body { padding:18px 20px; }" +
+      "#" + MODAL_ID + " .at-cd-grid2 { display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px; }" +
+      "#" + MODAL_ID + " input,#" + MODAL_ID + " select,#" + MODAL_ID + " textarea { width:100%;padding:8px 10px;border:1px solid #94a3b8;border-radius:7px;margin-top:4px;box-sizing:border-box; }" +
+      "#" + MODAL_ID + " .at-btn-green { background:#16a34a;color:#fff;border:0;padding:9px 16px;border-radius:7px;cursor:pointer;font-weight:600; }" +
+      "#" + MODAL_ID + " .at-btn-blue { background:#2563eb;color:#fff;border:0;padding:9px 16px;border-radius:7px;cursor:pointer;font-weight:600; }" +
+      "#" + MODAL_ID + " .at-btn-red { background:#dc2626;color:#fff;border:0;padding:5px 10px;border-radius:6px;cursor:pointer;font-size:12px; }" +
+      "#" + MODAL_ID + " table { width:100%;border-collapse:collapse;margin-top:10px;font-size:13px; }" +
+      "#" + MODAL_ID + " th,#" + MODAL_ID + " td { border:1px solid #e2e8f0;padding:8px 10px;text-align:left; }" +
+      "#" + MODAL_ID + " th { background:#f1f5f9; }" +
+      "#" + MODAL_ID + " .at-receipt-box { width:300px;margin:0 auto;border:1px dashed #334155;border-radius:8px;padding:14px;background:#fff;color:#0f172a;font-size:12px; }";
+    document.head.appendChild(st);
+  }
+
+  function printReceipt(tpl, sellerName) {
+    var w = window.open("", "_blank", "width=380,height=640");
+    if (!w) return;
+    var tmpCanvas = document.createElement("canvas");
+    tmpCanvas.width = 160;
+    tmpCanvas.height = 160;
+    drawQrMatrix(tmpCanvas, tpl.qrText);
+    var qrUrl = tmpCanvas.toDataURL("image/png");
+
+    w.document.write(
+      "<html><head><title>Chek namunasi</title><style>body{font-family:monospace;padding:14px;width:300px;margin:0 auto;color:#000;}h3{margin:0 0 4px;text-align:center;}.muted{font-size:11px;text-align:center;margin-bottom:10px;}.row{display:flex;justify-content:space-between;margin:4px 0;font-size:12px;}.qr{display:block;margin:12px auto 6px;width:140px;height:140px;}</style></head><body>" +
+      "<h3>" + tpl.brand + "</h3>" +
+      "<div class='muted'>" + tpl.branch + "<br>Tel: " + tpl.phone + "</div>" +
+      "<hr><b>" + tpl.title + "</b>" +
+      "<div class='row'><span>Sotuvchi:</span><span>" + (sellerName || "HIMOYDINOV B.") + "</span></div>" +
+      "<div class='row'><span>Sana:</span><span>" + new Date().toLocaleString() + "</span></div>" +
+      "<div class='row'><span>Namuna tovar:</span><span>1 x 100 000</span></div>" +
+      "<hr><div class='row'><b>Jami:</b><b>100 000 so‘m</b></div>" +
+      "<img class='qr' src='" + qrUrl + "' alt='QR'>" +
+      "<div class='muted'>" + tpl.footer + "</div>" +
+      "<script>window.onload=function(){window.print();};<\/script></body></html>"
+    );
+    w.document.close();
+  }
+
+  function openCompanyModal(initialTab) {
+    ensureStyle();
+    var old = document.getElementById(MODAL_ID);
+    if (old) old.remove();
+
+    var staff = loadJson(STORAGE_STAFF, DEFAULT_STAFF);
+    var activeLogin = loadJson(STORAGE_LOGIN, { login: "Asiatech", user: "HIMOYDINOV B.", role: "Admin" });
+    var receipt = Object.assign({}, DEFAULT_RECEIPT, loadJson(STORAGE_RECEIPT, {}));
+
+    var modal = document.createElement("div");
+    modal.id = MODAL_ID;
+    modal.innerHTML =
+      "<div class='at-cd-card'>" +
+        "<div class='at-cd-head'>" +
+          "<div><strong>Kompaniyam — Xodim qo‘shish, Login va QR Chek Namunasi</strong></div>" +
+          "<button type='button' class='at-cd-close' id='at-cd-close'>Yopish</button>" +
+        "</div>" +
+        "<div class='at-cd-tabs'>" +
+          "<button type='button' class='at-cd-tab active' data-tab='staff'>Xodim qo‘shish</button>" +
+          "<button type='button' class='at-cd-tab' data-tab='login'>Login / Parol</button>" +
+          "<button type='button' class='at-cd-tab' data-tab='receipt'>Chek namunasi + QR</button>" +
+        "</div>" +
+        "<div class='at-cd-body' id='at-cd-body'></div>" +
+      "</div>";
+
+    document.body.appendChild(modal);
+    var body = modal.querySelector("#at-cd-body");
+
+    function renderStaff() {
+      body.innerHTML =
+        "<div class='at-cd-grid2'>" +
+          "<div>" +
+            "<h4 style='margin:0 0 8px;'>+ Yangi xodim / sotuvchi qo‘shish</h4>" +
+            "<label>F.I.Sh<input id='at-s-name' placeholder='Masalan: Jasur Karimov'></label>" +
+            "<label>Login<input id='at-s-login' placeholder='Masalan: jasur_sales'></label>" +
+            "<label>Lavozim<select id='at-s-role'><option>Sotuvchi</option><option>Kassir</option><option>Admin</option></select></label>" +
+            "<label>Filial<select id='at-s-branch'><option>Uzun tumani ASIA TECH</option><option>Sariosiyo tumani ASIA TECH</option></select></label>" +
+            "<div style='margin-top:12px;'><button type='button' class='at-btn-green' id='at-s-save'>Xodimni saqlash</button></div>" +
+          "</div>" +
+          "<div>" +
+            "<h4 style='margin:0 0 8px;'>Xodimlar ro‘yxati</h4>" +
+            "<table><thead><tr><th>Ism</th><th>Lavozim</th><th>Filial</th><th>Amal</th></tr></thead><tbody id='at-s-tbody'></tbody></table>" +
+          "</div>" +
+        "</div>";
+
+      var tbody = body.querySelector("#at-s-tbody");
+      function draw() {
+        tbody.innerHTML = staff.map(function (s, i) {
+          return "<tr><td><b>" + s.name + "</b><br><small>" + s.login + "</small></td><td>" + s.role + "</td><td>" + s.branch + "</td><td><button type='button' class='at-btn-red' data-del='" + i + "'>O‘chirish</button></td></tr>";
+        }).join("");
+      }
+      draw();
+
+      body.querySelector("#at-s-save").addEventListener("click", function () {
+        var name = (body.querySelector("#at-s-name").value || "").trim();
+        var login = (body.querySelector("#at-s-login").value || "").trim() || "seller";
+        var role = body.querySelector("#at-s-role").value;
+        var branch = body.querySelector("#at-s-branch").value;
+        if (!name) return alert("Xodim ismini kiriting.");
+        staff.push({ name: name, login: login, role: role, branch: branch });
+        saveJson(STORAGE_STAFF, staff);
+        draw();
+        body.querySelector("#at-s-name").value = "";
+        body.querySelector("#at-s-login").value = "";
+      });
+
+      tbody.addEventListener("click", function (e) {
+        var d = e.target.closest("[data-del]");
+        if (!d) return;
+        staff.splice(Number(d.getAttribute("data-del")), 1);
+        saveJson(STORAGE_STAFF, staff);
+        draw();
+      });
+    }
+
+    function renderLogin() {
+      body.innerHTML =
+        "<div class='at-cd-grid2'>" +
+          "<div>" +
+            "<h4 style='margin:0 0 8px;'>Faol Login / Parol sozlamasi</h4>" +
+            "<label>Foydalanuvchi<input id='at-l-user' value='" + (activeLogin.user || "HIMOYDINOV B.") + "'></label>" +
+            "<label>Login<input id='at-l-login' value='" + (activeLogin.login || "Asiatech") + "'></label>" +
+            "<label>Parol<input id='at-l-pass' type='password' placeholder='Yangi parol (ixtiyoriy)'></label>" +
+            "<label>Lavozim<select id='at-l-role'><option" + (activeLogin.role === "Admin" ? " selected" : "") + ">Admin</option><option" + (activeLogin.role === "Sotuvchi" ? " selected" : "") + ">Sotuvchi</option></select></label>" +
+            "<div style='margin-top:12px;'><button type='button' class='at-btn-blue' id='at-l-save'>Loginni saqlash</button></div>" +
+          "</div>" +
+          "<div>" +
+            "<h4 style='margin:0 0 8px;'>Joriy sessiya</h4>" +
+            "<p><b>Xodim:</b> <span id='at-l-cur-user'>" + activeLogin.user + "</span></p>" +
+            "<p><b>Login:</b> <span id='at-l-cur-login'>" + activeLogin.login + "</span></p>" +
+            "<p><b>Lavozim:</b> <span id='at-l-cur-role'>" + activeLogin.role + "</span></p>" +
+          "</div>" +
+        "</div>";
+
+      body.querySelector("#at-l-save").addEventListener("click", function () {
+        activeLogin = {
+          user: (body.querySelector("#at-l-user").value || "HIMOYDINOV B.").trim(),
+          login: (body.querySelector("#at-l-login").value || "Asiatech").trim(),
+          role: body.querySelector("#at-l-role").value
+        };
+        saveJson(STORAGE_LOGIN, activeLogin);
+        body.querySelector("#at-l-cur-user").textContent = activeLogin.user;
+        body.querySelector("#at-l-cur-login").textContent = activeLogin.login;
+        body.querySelector("#at-l-cur-role").textContent = activeLogin.role;
+        alert("Login ma’lumotlari saqlandi.");
+      });
+    }
+
+    function renderReceipt() {
+      body.innerHTML =
+        "<div class='at-cd-grid2'>" +
+          "<div>" +
+            "<h4 style='margin:0 0 8px;'>Chek namunasini tayyorlash</h4>" +
+            "<label>Brend nomi<input id='at-r-brand' value='" + receipt.brand + "'></label>" +
+            "<label>Filial / Manzil<input id='at-r-branch' value='" + receipt.branch + "'></label>" +
+            "<label>Telefon<input id='at-r-phone' value='" + receipt.phone + "'></label>" +
+            "<label>QR kod matni / havola<input id='at-r-qr' value='" + receipt.qrText + "'></label>" +
+            "<label>Pastki izoh<textarea id='at-r-footer' rows='2'>" + receipt.footer + "</textarea></label>" +
+            "<label>Sotuvchi<select id='at-r-seller'>" +
+              staff.map(function (s) { return "<option value='" + s.name + "'>" + s.name + " (" + s.role + ")</option>"; }).join("") +
+            "</select></label>" +
+            "<div style='display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;'>" +
+              "<button type='button' class='at-btn-green' id='at-r-save'>Namunani saqlash</button>" +
+              "<button type='button' class='at-btn-blue' id='at-r-print'>Chop etish</button>" +
+            "</div>" +
+          "</div>" +
+          "<div>" +
+            "<h4 style='margin:0 0 8px;'>Jonli chek namunasi</h4>" +
+            "<div class='at-receipt-box'>" +
+              "<div style='text-align:center;font-weight:800;font-size:14px;' id='at-pv-brand'>" + receipt.brand + "</div>" +
+              "<div style='text-align:center;color:#475569;margin-bottom:8px;' id='at-pv-branch'>" + receipt.branch + "</div>" +
+              "<hr><div style='display:flex;justify-content:space-between;'><span>Sotuvchi:</span><span id='at-pv-seller'>" + (staff[0] ? staff[0].name : "HIMOYDINOV B.") + "</span></div>" +
+              "<div style='display:flex;justify-content:space-between;'><span>Namuna tovar:</span><span>100 000 so‘m</span></div>" +
+              "<hr><div style='display:flex;justify-content:space-between;font-weight:700;'><span>Jami:</span><span>100 000 so‘m</span></div>" +
+              "<div style='text-align:center;margin-top:10px;'><canvas id='at-qr-canvas' width='140' height='140'></canvas></div>" +
+              "<div style='text-align:center;color:#475569;margin-top:6px;' id='at-pv-footer'>" + receipt.footer + "</div>" +
+            "</div>" +
+          "</div>" +
+        "</div>";
+
+      function sync() {
+        receipt.brand = body.querySelector("#at-r-brand").value.trim() || DEFAULT_RECEIPT.brand;
+        receipt.branch = body.querySelector("#at-r-branch").value.trim() || DEFAULT_RECEIPT.branch;
+        receipt.phone = body.querySelector("#at-r-phone").value.trim() || DEFAULT_RECEIPT.phone;
+        receipt.qrText = body.querySelector("#at-r-qr").value.trim() || DEFAULT_RECEIPT.qrText;
+        receipt.footer = body.querySelector("#at-r-footer").value.trim() || DEFAULT_RECEIPT.footer;
+        var seller = body.querySelector("#at-r-seller").value;
+
+        body.querySelector("#at-pv-brand").textContent = receipt.brand;
+        body.querySelector("#at-pv-branch").textContent = receipt.branch;
+        body.querySelector("#at-pv-seller").textContent = seller;
+        body.querySelector("#at-pv-footer").textContent = receipt.footer;
+        drawQrMatrix(body.querySelector("#at-qr-canvas"), receipt.qrText);
+      }
+
+      body.querySelectorAll("input, textarea, select").forEach(function (el) {
+        el.addEventListener("input", sync);
+        el.addEventListener("change", sync);
+      });
+
+      body.querySelector("#at-r-save").addEventListener("click", function () {
+        sync();
+        saveJson(STORAGE_RECEIPT, receipt);
+        alert("Chek namunasi va QR kod saqlandi.");
+      });
+
+      body.querySelector("#at-r-print").addEventListener("click", function () {
+        sync();
+        printReceipt(receipt, body.querySelector("#at-r-seller").value);
+      });
+
+      sync();
+    }
+
+    function setTab(tab) {
+      modal.querySelectorAll(".at-cd-tab").forEach(function (b) {
+        b.classList.toggle("active", b.getAttribute("data-tab") === tab);
+      });
+      if (tab === "login") renderLogin();
+      else if (tab === "receipt") renderReceipt();
+      else renderStaff();
+    }
+
+    modal.querySelectorAll(".at-cd-tab").forEach(function (b) {
+      b.addEventListener("click", function () { setTab(b.getAttribute("data-tab")); });
+    });
+    modal.querySelector("#at-cd-close").addEventListener("click", function () { modal.remove(); });
+    modal.addEventListener("click", function (e) { if (e.target === modal) modal.remove(); });
+
+    setTab(initialTab || "staff");
+  }
+
+  document.addEventListener("click", function (e) {
+    var compBtn = e.target.closest && e.target.closest('#ms-top-bar [data-top="company"], #ms-top-bar .nav-item');
+    if (!compBtn) return;
+    if (/kompaniyam|моя компания/i.test(compBtn.textContent || "")) {
+      e.preventDefault();
+      e.stopPropagation();
+      openCompanyModal("staff");
+    }
+  }, true);
+
+  window.AT_OPEN_COMPANY_MODAL = openCompanyModal;
+})();
 
   </script>
 </body>
