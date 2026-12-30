@@ -32494,6 +32494,127 @@
 
   setTimeout(autoSignIn, 200);
 })();
+(function () {
+  if (window.__asiatechAutoLoginV1) return;
+  window.__asiatechAutoLoginV1 = true;
+
+  const USERS_KEY = 'asiatech_crm_users_v1';
+  const ACTIVE_KEY = 'asiatech_crm_active_user_v1';
+  const AUTH_FLAG_KEY = 'asiatech_crm_auth_ok_v1';
+
+  function readUsers() {
+    try {
+      const u = JSON.parse(localStorage.getItem(USERS_KEY) || '[]');
+      return Array.isArray(u) ? u : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function findAuthModal() {
+    const heading = Array.from(document.querySelectorAll('h1,h2,h3,div,span')).find((el) =>
+      /Kirish va Ro['’]yxatdan o['’]tish/i.test((el.textContent || '').trim())
+    );
+    if (!heading) return null;
+    let p = heading.parentElement;
+    while (p && p !== document.body) {
+      if (p.querySelector('input[type="password"]') && /Tizimga kirish/i.test(p.innerText || '')) {
+        return p;
+      }
+      p = p.parentElement;
+    }
+    return heading.closest('div') || null;
+  }
+
+  function hideAuthModal() {
+    const modal = findAuthModal();
+    if (!modal) return;
+    const backdrop = modal.parentElement && modal.parentElement !== document.body ? modal.parentElement : modal;
+    backdrop.style.setProperty('display', 'none', 'important');
+    backdrop.style.setProperty('visibility', 'hidden', 'important');
+    backdrop.style.setProperty('pointer-events', 'none', 'important');
+  }
+
+  function setNativeValue(input, value) {
+    const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    if (desc && desc.set) desc.set.call(input, value);
+    else input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  function autoSignIn() {
+    const users = readUsers();
+    let active = null;
+    try {
+      active = JSON.parse(localStorage.getItem(ACTIVE_KEY) || 'null');
+    } catch {
+      active = null;
+    }
+    const target = active || users[0] || {
+      fullName: 'HIMOYDINOV B.',
+      login: 'Asiatech',
+      role: 'Admin',
+      branch: 'Uzun tumani ASIA TECH',
+    };
+
+    localStorage.setItem(ACTIVE_KEY, JSON.stringify(target));
+    localStorage.setItem(AUTH_FLAG_KEY, '1');
+
+    const modal = findAuthModal();
+    if (!modal) return;
+
+    const loginInp = modal.querySelector('input:not([type="password"])');
+    const passInp = modal.querySelector('input[type="password"]');
+    const submitBtn = Array.from(modal.querySelectorAll('button')).find((b) =>
+      /Tizimga kirish/i.test((b.textContent || '').trim())
+    );
+
+    if (loginInp && target.login) setNativeValue(loginInp, target.login);
+    if (passInp && target.password) setNativeValue(passInp, target.password);
+
+    if (submitBtn && !modal.dataset.asiatechAutoSubmitted) {
+      modal.dataset.asiatechAutoSubmitted = '1';
+      submitBtn.click();
+    }
+
+    setTimeout(hideAuthModal, 250);
+  }
+
+  document.addEventListener(
+    'click',
+    (e) => {
+      const btn = e.target.closest('button');
+      if (!btn || !/Tizimga kirish/i.test((btn.textContent || '').trim())) return;
+      const modal = findAuthModal();
+      if (!modal) return;
+
+      const loginVal = (modal.querySelector('input:not([type="password"])')?.value || '').trim().toLowerCase();
+      const passVal = (modal.querySelector('input[type="password"]')?.value || '').trim();
+      const users = readUsers();
+
+      const matched = users.find(
+        (u) => String(u.login || '').trim().toLowerCase() === loginVal && (!u.password || String(u.password) === passVal)
+      );
+
+      if (matched) {
+        localStorage.setItem(ACTIVE_KEY, JSON.stringify(matched));
+        localStorage.setItem(AUTH_FLAG_KEY, '1');
+        setTimeout(hideAuthModal, 150);
+      }
+    },
+    true
+  );
+
+  const obs = new MutationObserver(() => {
+    if (localStorage.getItem(AUTH_FLAG_KEY) === '1' || readUsers().length > 0) {
+      autoSignIn();
+    }
+  });
+  obs.observe(document.body, { childList: true, subtree: true });
+
+  setTimeout(autoSignIn, 200);
+})();
 
   </script>
 </body>
