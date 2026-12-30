@@ -31632,6 +31632,133 @@
   window.addEventListener("load", schedule);
   schedule();
 })();
+(function () {
+  const RECEIPT_HOOK_KEY = '__asiatechReceiptHooked';
+  if (window[RECEIPT_HOOK_KEY]) return;
+  window[RECEIPT_HOOK_KEY] = true;
+
+  const parseSum = (txt) => Number(String(txt || '0').replace(/[^\d-]/g, '')) || 0;
+
+  function getModalData() {
+    // Modal oynani topish (ekrandagi "Sohib aka kamera" / "Kirim qilish" oynasi)
+    const buttons = Array.from(document.querySelectorAll('button'));
+    const kirimBtn = buttons.find((b) => /kirim qilish/i.test(b.textContent || ''));
+    const modal = kirimBtn ? kirimBtn.closest('div[style*="position"], .modal, .dialog, [role="dialog"]') || kirimBtn.parentElement?.parentElement : document.body;
+
+    const fullText = modal ? modal.innerText : document.body.innerText;
+    const lines = fullText.split('\n').map((s) => s.trim()).filter(Boolean);
+
+    const customerName = lines[0] || 'Mijoz';
+    const phoneMatch = fullText.match(/\+998\s?\d{2}\s?\d{3}\s?\d{2}\s?\d{2}|\+998\d{9}/);
+    const customerPhone = phoneMatch ? phoneMatch[0] : '';
+
+    const initialDebt = parseSum((fullText.match(/Asosiy qarzi\s*([\d\s]+)/i) || [])[1]);
+    const totalPaid = parseSum((fullText.match(/Jami kirim qilgani\s*([\d\s]+)/i) || [])[1]);
+    const remainingDebt = parseSum((fullText.match(/Qolgan qarzi\s*([\d\s]+)/i) || [])[1]);
+
+    const inputs = modal ? Array.from(modal.querySelectorAll('input')) : [];
+    const amountInput = inputs.find((i) => /summa|kirim/i.test(i.placeholder || ''));
+    const dateInput = inputs.find((i) => /\d{2}\.\d{2}\.\d{4}/.test(i.value || ''));
+    const noteInput = inputs.find((i) => /naqd|click|izoh/i.test(i.placeholder || ''));
+
+    const cashier =
+      document.querySelector('[data-cashier], .user-badge')?.textContent?.trim() ||
+      Array.from(document.querySelectorAll('div,span,button')).find((el) => /HIMOYDINOV/i.test(el.textContent || ''))?.textContent?.trim() ||
+      'HIMOYDINOV B.';
+
+    const branch =
+      document.querySelector('[data-branch], .branch-badge')?.textContent?.trim() ||
+      Array.from(document.querySelectorAll('div,span,button')).find((el) => /ASIA TECH/i.test(el.textContent || ''))?.textContent?.trim() ||
+      'Uzun tumani ASIA TECH';
+
+    return {
+      modal,
+      kirimBtn,
+      customerName,
+      customerPhone,
+      initialDebt,
+      totalPaid,
+      remainingDebt,
+      paidAmount: parseSum(amountInput?.value),
+      date: (dateInput?.value || new Date().toLocaleString('uz-UZ')).trim(),
+      note: (noteInput?.value || 'Naqd').trim(),
+      cashier,
+      branch,
+    };
+  }
+
+  function addRowReceiptButtons() {
+    document.querySelectorAll('table tr').forEach((tr) => {
+      const delBtn = Array.from(tr.querySelectorAll('button')).find((b) => /o['’]?chirish/i.test(b.textContent || ''));
+      if (!delBtn || tr.querySelector('.asiatech-row-chek-btn')) return;
+
+      const cells = Array.from(tr.querySelectorAll('td')).map((td) => td.innerText.trim());
+      const rowDate = cells[1] || '';
+      const rowNote = cells[2] || 'Naqd';
+      const rowAmount = parseSum(cells[3]);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'asiatech-row-chek-btn';
+      btn.textContent = 'Chek';
+      btn.style.cssText = 'background:#0284c7;color:#fff;border:none;padding:5px 10px;border-radius:4px;cursor:pointer;margin-right:6px;';
+
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const m = getModalData();
+        if (typeof printPaymentReceipt === 'function') {
+          printPaymentReceipt({
+            customerName: m.customerName,
+            customerPhone: m.customerPhone,
+            date: rowDate || m.date,
+            note: rowNote,
+            initialDebt: m.initialDebt,
+            paidAmount: rowAmount || m.paidAmount,
+            totalPaid: m.totalPaid,
+            remainingDebt: m.remainingDebt,
+            cashier: m.cashier,
+            branch: m.branch,
+          });
+        }
+      });
+
+      delBtn.parentElement.insertBefore(btn, delBtn);
+    });
+  }
+
+  // "Kirim qilish" bosilganda yangilangan qiymatlar bilan chek chiqarish
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (!btn || !/kirim qilish/i.test(btn.textContent || '')) return;
+
+    const snapshot = getModalData();
+    if (!snapshot.paidAmount) return;
+
+    setTimeout(() => {
+      const after = getModalData();
+      if (typeof printPaymentReceipt === 'function') {
+        printPaymentReceipt({
+          customerName: after.customerName,
+          customerPhone: after.customerPhone,
+          date: snapshot.date,
+          note: snapshot.note,
+          initialDebt: after.initialDebt || snapshot.initialDebt,
+          paidAmount: snapshot.paidAmount,
+          totalPaid: after.totalPaid || (snapshot.totalPaid + snapshot.paidAmount),
+          remainingDebt: after.remainingDebt,
+          cashier: after.cashier,
+          branch: after.branch,
+        });
+      }
+      addRowReceiptButtons();
+    }, 350);
+  }, true);
+
+  // Modal ochilganda jadval qatorlariga "Chek" tugmalarini qo'shish
+  const observer = new MutationObserver(() => addRowReceiptButtons());
+  observer.observe(document.body, { childList: true, subtree: true });
+  addRowReceiptButtons();
+})();
 
   </script>
 </body>
