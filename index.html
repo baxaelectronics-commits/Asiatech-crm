@@ -33373,19 +33373,26 @@
   );
 })();
 (function () {
-  if (window.__asiatechOtpOrLoginGate) return;
-  window.__asiatechOtpOrLoginGate = true;
+  if (window.__asiatechCleanGateRecovery) return;
+  window.__asiatechCleanGateRecovery = true;
 
-  // 1. O'zingizning Telegram Bot Tokeningizni qo'ying
-  const BOT_TOKEN = 'BU_YERGA_BOT_TOKEN_YOZING';
-  // 2. Ommaviy kanal/guruh bo'lsa @Asiatech7777, shaxsiy chat bo'lsa raqamli chat_id qo'ying
-  const ADMIN_CHAT_ID = '@Asiatech7777';
+  const BOT_TOKEN = '6292272275:AAG5gsVFdwhP5CDKMXVYgJpaxsP_rZENbmw';
+  const ADMIN_CHAT_ID = '1050806805';
 
   const USERS_KEY = 'asiatech_crm_users_v1';
   const SESSION_KEY = 'asiatech_crm_session_v1';
-  const OTP_TTL_MS = 3 * 60 * 1000;
+  const ACTIVE_KEY = 'asiatech_crm_active_user_v1';
+  const LOCK_KEY = 'asiatech_crm_auth_lock_v1';
+  const RECOVERY_TTL_MS = 5 * 60 * 1000;
 
-  let activeOtp = null;
+  let recoveryState = null;
+
+  async function sha256(text) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(buf))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
 
   function readUsers() {
     try {
@@ -33394,6 +33401,10 @@
     } catch {
       return [];
     }
+  }
+
+  function writeUsers(list) {
+    localStorage.setItem(USERS_KEY, JSON.stringify(list));
   }
 
   function getSession() {
@@ -33406,45 +33417,52 @@
     }
   }
 
-  function saveSession(user, method) {
+  function openSession(user) {
     const sess = {
       id: user.id || Date.now(),
       fullName: user.fullName || 'HIMOYDINOV B.',
       login: user.login || 'admin',
       role: user.role || 'Admin',
       branch: user.branch || 'Uzun tumani ASIA TECH',
-      authMethod: method,
       expiresAt: Date.now() + 8 * 60 * 60 * 1000,
     };
     sessionStorage.setItem(SESSION_KEY, JSON.stringify(sess));
-    localStorage.setItem('asiatech_crm_active_user_v1', JSON.stringify(sess));
-    return sess;
+    localStorage.setItem(ACTIVE_KEY, JSON.stringify(sess));
+    localStorage.removeItem(LOCK_KEY);
+    removeAllGates();
   }
 
-  async function sha256(text) {
-    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-    return Array.from(new Uint8Array(buf))
-      .map((b) => b.toString(16).padStart(2, '0'))
-      .join('');
+  function removeAllGates() {
+    ['asiatech-otp-gate', 'asiatech-strict-gate', 'asiatech-recovery-gate'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.remove();
+    });
+    document.querySelectorAll('[style*="backdrop-filter"], [style*="blur"]').forEach((el) => {
+      if (el.id && el.id.startsWith('asiatech-')) return;
+      if (el.offsetWidth > 300 && el.offsetHeight > 200) {
+        el.style.filter = 'none';
+        el.style.backdropFilter = 'none';
+      }
+    });
   }
 
-  async function sendAdminOtp(loginHint) {
+  async function sendRecoveryCode(loginHint) {
     const code = String(Math.floor(100000 + Math.random() * 900000));
-    activeOtp = {
+    recoveryState = {
       code,
-      loginHint: loginHint || 'noma’lum',
-      expiresAt: Date.now() + OTP_TTL_MS,
+      loginHint: loginHint || 'admin',
+      expiresAt: Date.now() + RECOVERY_TTL_MS,
     };
 
     if (!BOT_TOKEN || BOT_TOKEN === 'BU_YERGA_BOT_TOKEN_YOZING') {
-      return { ok: false, error: "BOT_TOKEN kiritilmagan." };
+      return { ok: false, error: 'BOT_TOKEN kiritilmagan.' };
     }
 
     const text = [
-      '🔐 <b>ASIATECH CRM — Kirish kodi (OTP)</b>',
-      `👤 <b>So‘rov login:</b> <code>${activeOtp.loginHint}</code>`,
+      '🔑 <b>ASIATECH CRM — Login/Parolni tiklash kodi</b>',
+      `👤 <b>So‘rov login:</b> <code>${recoveryState.loginHint}</code>`,
       `🔢 <b>Kod:</b> <code>${code}</code>`,
-      '⏳ <b>Muddati:</b> 3 daqiqa',
+      '⏳ <b>Muddati:</b> 5 daqiqa',
       `🕒 <b>Vaqt:</b> ${new Date().toLocaleString('uz-UZ', { timeZone: 'Asia/Tashkent' })}`,
     ].join('\n');
 
@@ -33466,67 +33484,64 @@
     }
   }
 
-  function applyMenuAccess(session) {
-    const isAdmin = String(session.role || '').toLowerCase() === 'admin';
-    document.querySelectorAll('button, a').forEach((el) => {
-      if (/^kompaniyam$/i.test((el.textContent || '').trim())) {
-        el.style.display = isAdmin ? '' : 'none';
-      }
-    });
-  }
-
-  function mountGate() {
+  function renderGate() {
     if (getSession()) {
-      const old = document.getElementById('asiatech-otp-gate');
-      if (old) old.remove();
-      applyMenuAccess(getSession());
+      removeAllGates();
       return;
     }
 
-    if (document.getElementById('asiatech-otp-gate')) return;
+    // Eski xira qatlamlarni o'chirish
+    ['asiatech-otp-gate', 'asiatech-strict-gate'].forEach((id) => {
+      const old = document.getElementById(id);
+      if (old) old.remove();
+    });
+
+    if (document.getElementById('asiatech-recovery-gate')) return;
 
     const gate = document.createElement('div');
-    gate.id = 'asiatech-otp-gate';
+    gate.id = 'asiatech-recovery-gate';
     gate.style.cssText =
-      'position:fixed;inset:0;background:rgba(11,25,44,0.92);z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif;';
+      'position:fixed;inset:0;background:#0b192c;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif;filter:none;backdrop-filter:none;';
 
     gate.innerHTML = `
-      <div style="width:100%;max-width:400px;background:#fff;border-radius:12px;padding:24px;box-shadow:0 24px 60px rgba(0,0,0,0.45);display:grid;gap:12px;">
+      <div style="width:100%;max-width:410px;background:#fff;border-radius:12px;padding:24px;box-shadow:0 24px 60px rgba(0,0,0,0.45);display:grid;gap:12px;filter:none;">
         <div style="text-align:center;">
-          <div style="font-size:20px;font-weight:800;color:#0f294a;">ASIA TECH — Kirish</div>
-          <div style="font-size:12px;color:#475569;margin-top:4px;">Login/Parol ORQALI yoki @Asiatech7777 kod bilan</div>
+          <div style="font-size:20px;font-weight:800;color:#0f294a;">ASIATECH CRM</div>
+          <div style="font-size:12px;color:#475569;margin-top:4px;">Login va parol bilan kirish</div>
         </div>
 
-        <form id="aog-login-form" style="display:grid;gap:10px;">
-          <input id="aog-login" type="text" placeholder="Login yoki Email" required style="padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;">
-          <input id="aog-pass" type="password" placeholder="Parol" required style="padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;">
-          <button type="submit" style="background:#1d4ed8;color:#fff;border:none;padding:10px;border-radius:8px;font-weight:700;cursor:pointer;">Tizimga kirish</button>
+        <form id="arg-login-form" style="display:grid;gap:10px;">
+          <input id="arg-login" type="text" autocomplete="username" placeholder="Login" required style="padding:11px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;">
+          <input id="arg-pass" type="password" autocomplete="current-password" placeholder="Parol" required style="padding:11px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;">
+          <button type="submit" style="background:#0f294a;color:#fff;border:none;padding:11px;border-radius:8px;font-weight:700;font-size:14px;cursor:pointer;">Kirish</button>
         </form>
 
-        <div style="border-top:1px dashed #cbd5e1;padding-top:10px;display:grid;gap:8px;">
-          <button id="aog-send-otp" type="button" style="background:#0f294a;color:#fff;border:none;padding:10px;border-radius:8px;font-weight:700;cursor:pointer;">Adminga kod yuborish (@Asiatech7777)</button>
-          <div id="aog-otp-box" style="display:none;gap:8px;">
-            <input id="aog-otp-code" type="text" maxlength="6" placeholder="6 xonali kodni kiriting" style="width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;">
-            <button id="aog-verify-otp" type="button" style="background:#16a34a;color:#fff;border:none;padding:10px;border-radius:8px;font-weight:700;cursor:pointer;">Kodni tasdiqlash</button>
-          </div>
+        <button id="arg-forgot-toggle" type="button" style="background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;padding:9px;border-radius:8px;font-weight:700;font-size:13px;cursor:pointer;">
+          Login / parol esdan chiqdimi? (ID: 1050806805)
+        </button>
+
+        <div id="arg-recovery-box" style="display:none;border-top:1px dashed #cbd5e1;padding-top:10px;gap:8px;">
+          <button id="arg-send-code" type="button" style="background:#0284c7;color:#fff;border:none;padding:9px;border-radius:8px;font-weight:700;cursor:pointer;">Botdan kod yuborish</button>
+          <input id="arg-code" type="text" maxlength="6" placeholder="Telegramdan kelgan 6 xonali kod" style="padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;">
+          <input id="arg-new-login" type="text" placeholder="Yangi login" style="padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;">
+          <input id="arg-new-pass" type="password" placeholder="Yangi parol (kamida 4 belgi)" style="padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;">
+          <button id="arg-reset-save" type="button" style="background:#16a34a;color:#fff;border:none;padding:10px;border-radius:8px;font-weight:700;cursor:pointer;">Kod bilan qayta tiklash va kirish</button>
         </div>
 
-        <div id="aog-status" style="min-height:18px;font-size:12px;font-weight:600;color:#b91c1c;"></div>
+        <div id="arg-msg" style="min-height:18px;font-size:12px;font-weight:600;color:#b91c1c;"></div>
       </div>
     `;
 
     document.body.appendChild(gate);
 
-    const statusEl = gate.querySelector('#aog-status');
-    const loginForm = gate.querySelector('#aog-login-form');
-    const sendOtpBtn = gate.querySelector('#aog-send-otp');
-    const otpBox = gate.querySelector('#aog-otp-box');
-    const verifyOtpBtn = gate.querySelector('#aog-verify-otp');
+    const msgEl = gate.querySelector('#arg-msg');
+    const loginForm = gate.querySelector('#arg-login-form');
+    const recBox = gate.querySelector('#arg-recovery-box');
 
     loginForm.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const loginVal = gate.querySelector('#aog-login').value.trim().toLowerCase();
-      const passVal = gate.querySelector('#aog-pass').value;
+      const loginVal = gate.querySelector('#arg-login').value.trim().toLowerCase();
+      const passVal = gate.querySelector('#arg-pass').value;
       const passHash = await sha256(passVal);
 
       const users = readUsers();
@@ -33538,70 +33553,99 @@
       });
 
       if (!user) {
-        statusEl.style.color = '#b91c1c';
-        statusEl.textContent = "Login yoki parol noto'g'ri!";
+        msgEl.style.color = '#b91c1c';
+        msgEl.textContent = "Login yoki parol noto'g'ri.";
         return;
       }
 
-      const sess = saveSession(user, 'password');
-      gate.remove();
-      applyMenuAccess(sess);
+      openSession(user);
     });
 
-    sendOtpBtn.addEventListener('click', async () => {
-      const loginHint = gate.querySelector('#aog-login').value.trim() || 'Admin/Xodim';
-      sendOtpBtn.disabled = true;
-      statusEl.style.color = '#0369a1';
-      statusEl.textContent = 'Kod yuborilmoqda...';
+    gate.querySelector('#arg-forgot-toggle').addEventListener('click', () => {
+      recBox.style.display = recBox.style.display === 'none' ? 'grid' : 'none';
+      msgEl.style.color = '#0369a1';
+      msgEl.textContent = 'Kod 1050806805 ID ga yuboriladi.';
+    });
 
-      const res = await sendAdminOtp(loginHint);
-      sendOtpBtn.disabled = false;
+    gate.querySelector('#arg-send-code').addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      const hint = gate.querySelector('#arg-login').value.trim() || 'admin';
+      btn.disabled = true;
+      msgEl.style.color = '#0369a1';
+      msgEl.textContent = 'Kod yuborilmoqda...';
+
+      const res = await sendRecoveryCode(hint);
+      btn.disabled = false;
 
       if (!res.ok) {
-        statusEl.style.color = '#b91c1c';
-        statusEl.textContent = `Xato: ${res.error}`;
+        msgEl.style.color = '#b91c1c';
+        msgEl.textContent = `Xato: ${res.error}`;
         return;
       }
 
-      otpBox.style.display = 'grid';
-      statusEl.style.color = '#15803d';
-      statusEl.textContent = '6 xonali kod @Asiatech7777 ga yuborildi (3 daqiqa amal qiladi).';
+      msgEl.style.color = '#15803d';
+      msgEl.textContent = '6 xonali kod 1050806805 ga yuborildi (5 daqiqa).';
     });
 
-    verifyOtpBtn.addEventListener('click', () => {
-      const entered = (gate.querySelector('#aog-otp-code').value || '').trim();
-      if (!activeOtp || Date.now() > activeOtp.expiresAt) {
-        statusEl.style.color = '#b91c1c';
-        statusEl.textContent = 'Kod muddati tugagan. Qayta yuboring.';
+    gate.querySelector('#arg-reset-save').addEventListener('click', async () => {
+      const codeVal = (gate.querySelector('#arg-code').value || '').trim();
+      const newLogin = (gate.querySelector('#arg-new-login').value || '').trim();
+      const newPass = gate.querySelector('#arg-new-pass').value || '';
+
+      if (!recoveryState || Date.now() > recoveryState.expiresAt) {
+        msgEl.style.color = '#b91c1c';
+        msgEl.textContent = 'Kod muddati tugagan. Qayta yuboring.';
         return;
       }
-      if (entered !== activeOtp.code) {
-        statusEl.style.color = '#b91c1c';
-        statusEl.textContent = "Kod noto'g'ri!";
+      if (codeVal !== recoveryState.code) {
+        msgEl.style.color = '#b91c1c';
+        msgEl.textContent = "Kod noto'g'ri.";
+        return;
+      }
+      if (!newLogin || newPass.length < 4) {
+        msgEl.style.color = '#b91c1c';
+        msgEl.textContent = "Yangi login va kamida 4 belgili parol kiriting.";
         return;
       }
 
+      const newHash = await sha256(newPass);
       const users = readUsers();
-      const matched =
-        users.find((u) => String(u.login || '').toLowerCase() === activeOtp.loginHint.toLowerCase()) ||
-        users[0] || {
+      let target = users.find((u) => String(u.role || '').toLowerCase() === 'admin') || users[0];
+
+      if (target) {
+        target.login = newLogin;
+        target.passwordHash = newHash;
+        delete target.password;
+      } else {
+        target = {
+          id: Date.now(),
           fullName: 'HIMOYDINOV B.',
-          login: 'admin',
+          login: newLogin,
+          passwordHash: newHash,
           role: 'Admin',
           branch: 'Uzun tumani ASIA TECH',
+          active: true,
         };
+        users.push(target);
+      }
 
-      activeOtp = null;
-      const sess = saveSession(matched, 'telegram-otp');
-      gate.remove();
-      applyMenuAccess(sess);
+      writeUsers(users);
+      recoveryState = null;
+      openSession(target);
     });
   }
 
-  // Avto-login yashiruvchi eski oynalarni bloklash va o'z oynani ushlab turish
-  const observer = new MutationObserver(() => mountGate());
-  observer.observe(document.documentElement, { childList: true, subtree: true });
-  if (document.body) mountGate();
+  // Faqat yangi gate yo'q bo'lsa o'rnatish (cheksiz observer loopisiz)
+  const runOnce = () => {
+    if (document.body) renderGate();
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', runOnce, { once: true });
+  } else {
+    runOnce();
+  }
+  setTimeout(runOnce, 300);
 })();
 
   </script>
