@@ -34372,6 +34372,138 @@
     }
   }, false);
 })();
+(function () {
+  if (window.__asiatechAllFunctionsFixV1) return;
+  window.__asiatechAllFunctionsFixV1 = true;
+
+  var STYLE_ID = "at-all-functions-fix-style";
+  var st = document.getElementById(STYLE_ID) || document.createElement("style");
+  st.id = STYLE_ID;
+  st.textContent =
+    "html, body, #ms-top-bar, #ms-sub-tabs, #ms-main-area, #at-tovarlar-view, #at-buyurtma-modal {" +
+      "pointer-events: auto !important;" +
+      "filter: none !important;" +
+      "backdrop-filter: none !important;" +
+    "}" +
+    "#ms-top-bar *, #ms-sub-tabs *, #ms-main-area *, #at-tovarlar-view *, #at-buyurtma-modal *, .modal, .modal * {" +
+      "pointer-events: auto !important;" +
+    "}" +
+    "button, [role='button'], .nav-item, .sub-tab, tbody tr {" +
+      "cursor: pointer !important;" +
+    "}";
+  if (!st.parentElement) document.head.appendChild(st);
+
+  function findVisibleModal() {
+    var all = Array.from(document.querySelectorAll("div, section"));
+    for (var i = all.length - 1; i >= 0; i--) {
+      var el = all[i];
+      if (!el || el.id === "ms-main-area" || el.id === "ms-top-bar" || el.id === "ms-sub-tabs") continue;
+      var txt = el.innerText || "";
+      var cs = getComputedStyle(el);
+      if (cs.display === "none" || cs.visibility === "hidden") continue;
+      if (
+        (txt.indexOf("Kompaniya va Xodimlar Boshqaruvi") !== -1 && el.offsetWidth > 300) ||
+        ((cs.position === "fixed" || cs.position === "absolute") && parseInt(cs.zIndex || "0", 10) >= 500 && el.offsetWidth > 300 && el.offsetHeight > 200)
+      ) {
+        return el;
+      }
+    }
+    return null;
+  }
+
+  function switchModalTab(modal, tabBtn) {
+    var label = (tabBtn.innerText || "").trim();
+    modal.querySelectorAll("button").forEach(function (b) {
+      b.classList.remove("active");
+      b.style.outline = "";
+    });
+    tabBtn.classList.add("active");
+
+    var panels = Array.from(modal.children).filter(function (c) {
+      return c.tagName === "DIV" && c.querySelector("input, table, textarea, select, form");
+    });
+
+    if (panels.length > 1) {
+      var idx = Array.from(tabBtn.parentElement ? tabBtn.parentElement.children : []).indexOf(tabBtn);
+      panels.forEach(function (p, i) {
+        p.style.display = idx >= 0 && i === idx ? "" : (i === 0 ? "" : "none");
+      });
+    }
+
+    var notice = modal.querySelector("#at-modal-active-tab-note");
+    if (!notice) {
+      notice = document.createElement("div");
+      notice.id = "at-modal-active-tab-note";
+      notice.style.cssText = "margin:8px 0;padding:8px 12px;border-radius:6px;background:#eff6ff;color:#1e3a8a;font-size:13px;font-weight:600;";
+      tabBtn.parentElement && tabBtn.parentElement.insertAdjacentElement("afterend", notice);
+    }
+    notice.textContent = "Faol bo‘lim: " + label;
+  }
+
+  function closeModal(modal) {
+    if (!modal) return;
+    modal.style.setProperty("display", "none", "important");
+    var backdrop = document.querySelector(".modal-backdrop, [class*='backdrop']");
+    if (backdrop) backdrop.style.setProperty("display", "none", "important");
+  }
+
+  function openRowOrProduct(row) {
+    var id = row.getAttribute("data-id") || row.getAttribute("data-order-id") || row.getAttribute("data-product-id");
+    var fns = ["AT_OPEN_ORDER", "AT_OPEN_PRODUCT", "openOrderModal", "openProductModal", "editOrder", "editProduct"];
+    for (var i = 0; i < fns.length; i++) {
+      if (id && typeof window[fns[i]] === "function") {
+        window[fns[i]](id);
+        return;
+      }
+    }
+    var cells = Array.from(row.children).map(function (c) { return (c.innerText || "").trim(); });
+    alert("Tanlangan yozuv:\n" + cells.filter(Boolean).slice(0, 5).join(" | "));
+  }
+
+  // Barcha tugma va qatorlar uchun to'siqsiz ishlovchi delegatsiya
+  window.addEventListener("click", function (e) {
+    var btn = e.target.closest && e.target.closest("button, a, [role='button'], .nav-item, .sub-tab");
+    var modal = findVisibleModal();
+
+    if (btn && modal && modal.contains(btn)) {
+      var txt = (btn.innerText || btn.textContent || "").trim().toLowerCase();
+      if (txt === "yopish" || txt === "x" || txt === "×" || txt === "bekor qilish") {
+        e.preventDefault();
+        closeModal(modal);
+        return;
+      }
+      if (
+        txt.indexOf("xodimlar") !== -1 ||
+        txt.indexOf("kompaniya ma'lumotlari") !== -1 ||
+        txt.indexOf("tizimga kirish") !== -1 ||
+        txt.indexOf("chekni tahrirlash") !== -1
+      ) {
+        if (!btn.hasAttribute("data-at-handled")) {
+          btn.setAttribute("data-at-handled", "1");
+          switchModalTab(modal, btn);
+        }
+      }
+    }
+
+    var row = e.target.closest && e.target.closest("tbody tr");
+    if (row && !e.target.closest("button, a, input, select, textarea")) {
+      if (row.getAttribute("data-at-row-clicked") === "1") return;
+      row.setAttribute("data-at-row-clicked", "1");
+      setTimeout(function () { row.removeAttribute("data-at-row-clicked"); }, 250);
+      if (!row.onclick) {
+        openRowOrProduct(row);
+      }
+    }
+  }, true);
+
+  // ESC tugmasi bilan ochiq oynani yopish
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") {
+      var m = findVisibleModal();
+      if (m) closeModal(m);
+    }
+  });
+})();
 
   </script>
 </body>
