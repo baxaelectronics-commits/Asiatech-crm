@@ -34008,6 +34008,31 @@
     mountLogo();
   }
 })();
+(function () {
+  var st = document.getElementById("at-clear-only");
+  if (!st) {
+    st = document.createElement("style");
+    st.id = "at-clear-only";
+    document.head.appendChild(st);
+  }
+  st.textContent =
+    "html, body, body * {" +
+      "filter: none !important;" +
+      "-webkit-filter: none !important;" +
+      "backdrop-filter: none !important;" +
+      "-webkit-backdrop-filter: none !important;" +
+    "}";
+
+  ["at-blur-text-overlay", "at-blur-text-style", "asiatech-clear-blur-style", "asiatech-gate-input-fix-style"].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.remove();
+  });
+
+  document.body.classList.remove("at-blur-mode");
+  document.documentElement.classList.remove("at-blur-mode");
+  document.body.style.removeProperty("filter");
+  document.documentElement.style.removeProperty("filter");
+})();
 
   </script>
 </body>
