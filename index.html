@@ -31618,6 +31618,184 @@
     true
   );
 })();
+(function () {
+  if (window.__asiatechPaySlipExact) return;
+  window.__asiatechPaySlipExact = true;
+
+  const toNum = (v) => Number(String(v || '').replace(/[^\d-]/g, '')) || 0;
+  const toSum = (v) => Math.abs(toNum(v)).toLocaleString('ru-RU') + " so'm";
+
+  function findDebtModal() {
+    const payBtn = Array.from(document.querySelectorAll('button')).find((b) =>
+      /kirim qilish/i.test((b.textContent || '').trim())
+    );
+    if (!payBtn) return null;
+    let node = payBtn.parentElement;
+    while (node && node !== document.body) {
+      const txt = node.innerText || '';
+      if (/Asosiy qarzi/i.test(txt) && /Qolgan qarzi/i.test(txt)) return node;
+      node = node.parentElement;
+    }
+    return null;
+  }
+
+  function readModalSnapshot(rowEl) {
+    const modal = findDebtModal() || document.body;
+    const txt = modal.innerText || '';
+    const lines = txt.split('\n').map((s) => s.trim()).filter(Boolean);
+
+    const customer = (lines[0] || 'Mijoz').replace(/\s*Yopish$/i, '').trim();
+    const phone = ((txt.match(/\+998[\d\s-]{9,15}/) || [])[0] || '-').trim();
+
+    const initialDebt = toNum((txt.match(/Asosiy qarzi[^\d]*([\d\s]+)/i) || [])[1]);
+    const totalPaid = toNum((txt.match(/Jami kirim qilgani[^\d]*([\d\s]+)/i) || [])[1]);
+    const remainingDebt = toNum((txt.match(/Qolgan qarzi[^\d]*([\d\s]+)/i) || [])[1]);
+
+    const inputs = Array.from(modal.querySelectorAll('input'));
+    const amountInp = inputs.find((i) => /summa|kirim/i.test(i.placeholder || '')) || inputs[0];
+    const dateInp = inputs.find((i) => /\d{2}\.\d{2}\.\d{4}/.test(i.value || '')) || inputs[1];
+    const methodInp = inputs.find((i) => /naqd|click|izoh/i.test(i.placeholder || '')) || inputs[2];
+
+    const pageTxt = document.body.innerText || '';
+    const cashier = ((pageTxt.match(/HIMOYDINOV[^\n]*/i) || [])[0] || 'HIMOYDINOV B.').trim();
+    const branch = ((pageTxt.match(/(Uzun|Sariosiyo)[^\n]*ASIA TECH/i) || [])[0] || 'Uzun tumani ASIA TECH').trim();
+
+    const cells = rowEl ? Array.from(rowEl.querySelectorAll('td')).map((td) => td.innerText.trim()) : [];
+    const rowPaid = Math.abs(toNum(cells[3]));
+    const inputPaid = Math.abs(toNum(amountInp?.value));
+
+    return {
+      customer,
+      phone,
+      initialDebt,
+      totalPaid,
+      remainingDebt,
+      paid: rowEl ? (rowPaid || totalPaid) : inputPaid,
+      inputPaid,
+      date: (cells[1] || dateInp?.value || new Date().toLocaleString('uz-UZ')).trim(),
+      method: (cells[2] || (methodInp?.value || '').trim() || 'Naqd'),
+      cashier,
+      branch,
+    };
+  }
+
+  function printThermalChek(d) {
+    const chekNo = String(Math.floor(100000 + Math.random() * 900000));
+    const qrData = [
+      'ASIATECH CHEK #' + chekNo,
+      'Filial: ' + d.branch,
+      'Sana: ' + d.date,
+      'Mijoz: ' + d.customer,
+      'Usul: ' + d.method,
+      'Tolov: ' + toSum(d.paid),
+      'Qoldiq: ' + toSum(d.remainingDebt),
+      'Kimdan: ' + d.cashier,
+    ].join(' | ');
+    const qrSrc =
+      'https://api.qrserver.com/v1/create-qr-code/?size=150x150&margin=3&data=' +
+      encodeURIComponent(qrData);
+
+    const html = `<!doctype html><html lang="uz"><head><meta charset="utf-8"><title>Chek_${chekNo}</title>
+<style>
+  @page{size:80mm auto;margin:2mm}
+  body{font-family:'Courier New',monospace;width:74mm;margin:0 auto;color:#000;font-size:12px;line-height:1.4}
+  .c{text-align:center}.b{font-weight:700}.hr{border-top:1px dashed #000;margin:6px 0}
+  .r{display:flex;justify-content:space-between;gap:6px;margin:2px 0}
+  .box{border:1px solid #000;padding:6px;margin:6px 0}
+</style></head><body>
+  <div class="c b" style="font-size:16px">ASIATECH</div>
+  <div class="c">${d.branch}</div>
+  <div class="c">Chek №: ${chekNo}</div>
+  <div class="hr"></div>
+  <div class="r"><span>Sana:</span><span class="b">${d.date}</span></div>
+  <div class="r"><span>Mijoz:</span><span class="b">${d.customer}</span></div>
+  <div class="r"><span>Tel:</span><span>${d.phone}</span></div>
+  <div class="r"><span>To'lov turi:</span><span class="b">${d.method}</span></div>
+  <div class="r"><span>Kim tarafdan:</span><span class="b">${d.cashier}</span></div>
+  <div class="hr"></div>
+  <div class="r"><span>Asosiy qarz:</span><span>${toSum(d.initialDebt)}</span></div>
+  <div class="r"><span>Jami kirim:</span><span>${toSum(d.totalPaid)}</span></div>
+  <div class="box">
+    <div class="r b"><span>TO'LOV:</span><span>${toSum(d.paid)}</span></div>
+    <div class="r b" style="margin-top:4px"><span>QOLDIQ:</span><span>${toSum(d.remainingDebt)}</span></div>
+  </div>
+  <div class="c" style="margin:8px 0 4px">
+    <img id="qr" src="${qrSrc}" style="width:112px;height:112px">
+    <div style="font-size:10px">QR skaner</div>
+  </div>
+  <div class="hr"></div>
+  <div class="c" style="font-size:11px">Rahmat! +998 99 596 61 22</div>
+</body></html>`;
+
+    const old = document.getElementById('asiatech-chek-frame');
+    if (old) old.remove();
+
+    const frame = document.createElement('iframe');
+    frame.id = 'asiatech-chek-frame';
+    frame.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;opacity:0;border:0;';
+    document.body.appendChild(frame);
+
+    const win = frame.contentWindow;
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+
+    let printed = false;
+    const trigger = () => {
+      if (printed) return;
+      printed = true;
+      win.focus();
+      win.print();
+      setTimeout(() => frame.remove(), 2000);
+    };
+
+    const img = win.document.getElementById('qr');
+    if (img) {
+      img.onload = () => setTimeout(trigger, 120);
+      img.onerror = () => setTimeout(trigger, 120);
+    }
+    setTimeout(trigger, 1400);
+  }
+
+  document.addEventListener(
+    'click',
+    (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      const label = (btn.textContent || '').trim();
+
+      if (!/kirim qilish/i.test(label)) return;
+      const before = readModalSnapshot(null);
+      if (!before.inputPaid) return;
+
+      const expectedTotal = before.totalPaid + before.inputPaid;
+      let attempts = 0;
+
+      const timer = setInterval(() => {
+        attempts += 1;
+        const after = readModalSnapshot(null);
+        const updated = after.totalPaid >= expectedTotal || after.remainingDebt !== before.remainingDebt;
+
+        if (updated || attempts >= 8) {
+          clearInterval(timer);
+          printThermalChek({
+            customer: after.customer || before.customer,
+            phone: after.phone || before.phone,
+            initialDebt: after.initialDebt || before.initialDebt,
+            totalPaid: after.totalPaid || expectedTotal,
+            remainingDebt: after.remainingDebt,
+            paid: before.inputPaid,
+            date: before.date,
+            method: before.method,
+            cashier: after.cashier,
+            branch: after.branch,
+          });
+        }
+      }, 250);
+    },
+    true
+  );
+})();
 
   </script>
 </body>
