@@ -33134,6 +33134,151 @@
     return origWrite.call(this, html);
   };
 })();
+(function () {
+  if (window.__asiatechUnifiedReceiptBridge) return;
+  window.__asiatechUnifiedReceiptBridge = true;
+
+  const TEMPLATE_KEY = 'asiatech_receipt_template_v1';
+  const ACTIVE_USER_KEY = 'asiatech_crm_active_user_v1';
+  const COMPANY_KEY = 'asiatech_crm_company_v1';
+
+  function getSavedTemplate() {
+    let tpl = {};
+    let comp = {};
+    try { tpl = JSON.parse(localStorage.getItem(TEMPLATE_KEY) || '{}') || {}; } catch {}
+    try { comp = JSON.parse(localStorage.getItem(COMPANY_KEY) || '{}') || {}; } catch {}
+
+    return {
+      brand: tpl.brand || comp.name || 'ASIATECH',
+      subtitle: tpl.subtitle !== undefined ? tpl.subtitle : 'Electronics • Savdo va Ombor',
+      phone: tpl.phone || comp.phone || '+998 77 777 22 68',
+      telegram: tpl.telegram || 'https://t.me/Asiatech_uz_bot',
+      footerText: tpl.footerText !== undefined ? tpl.footerText : "To'lovingiz uchun rahmat!",
+      qrLabel: tpl.qrLabel || 'QR skaner qiling',
+      showQr: tpl.showQr !== undefined ? tpl.showQr : true,
+      showSubtitle: tpl.showSubtitle !== undefined ? tpl.showSubtitle : true,
+      showPhoneInFooter: tpl.showPhoneInFooter !== undefined ? tpl.showPhoneInFooter : true,
+      labels: {
+        receiptNo: (tpl.labels && tpl.labels.receiptNo) || 'Chek №',
+        date: (tpl.labels && tpl.labels.date) || 'Sana',
+        customer: (tpl.labels && tpl.labels.customer) || 'Mijoz',
+        customerPhone: (tpl.labels && tpl.labels.customerPhone) || 'Tel',
+        method: (tpl.labels && tpl.labels.method) || "To'lov turi",
+        cashier: (tpl.labels && tpl.labels.cashier) || 'Kim tarafdan',
+        initialDebt: (tpl.labels && tpl.labels.initialDebt) || 'Asosiy qarz',
+        totalPaid: (tpl.labels && tpl.labels.totalPaid) || 'Jami kirim',
+        paid: (tpl.labels && tpl.labels.paid) || "TO'LOV",
+        remaining: (tpl.labels && tpl.labels.remaining) || 'QOLDIQ',
+      },
+    };
+  }
+
+  function getActiveStaff() {
+    try {
+      return JSON.parse(localStorage.getItem(ACTIVE_USER_KEY) || 'null');
+    } catch {
+      return null;
+    }
+  }
+
+  function transformReceiptHtml(html) {
+    if (typeof html !== 'string') return html;
+    if (!/Chek\s*№|ASIATECH|TO'LANGAN SUMMA|TO'LOV:/i.test(html)) return html;
+
+    const tpl = getSavedTemplate();
+    const L = tpl.labels;
+    const staff = getActiveStaff();
+
+    // 1. Kompaniya nomi va taglavha
+    html = html.replace(
+      /(<div[^>]*style="[^"]*font-size:\s*16px[^"]*"[^>]*>)[^<]*(<\/div>)/i,
+      `$1${tpl.brand}$2`
+    );
+
+    if (tpl.showSubtitle) {
+      if (/Electronics\s*•\s*Savdo va Ombor/i.test(html)) {
+        html = html.replace(/Electronics\s*•\s*Savdo va Ombor/gi, tpl.subtitle);
+      } else {
+        html = html.replace(
+          new RegExp(`(<div[^>]*>${tpl.brand}<\\/div>)`, 'i'),
+          `$1<div class="c" style="font-size:11px;">${tpl.subtitle}</div>`
+        );
+      }
+    } else {
+      html = html.replace(/<div[^>]*>Electronics\s*•\s*Savdo va Ombor<\/div>/gi, '');
+    }
+
+    // 2. Faol xodim va filialni yangilash (agar tizimda tanlangan bo'lsa)
+    if (staff && staff.fullName) {
+      html = html.replace(
+        /(<span>(?:Qabul qildi|Kim tarafdan|Kimdan):<\/span><span[^>]*>)[^<]*(<\/span>)/i,
+        `$1${staff.fullName}$2`
+      );
+    }
+    if (staff && staff.branch) {
+      html = html.replace(/(Uzun|Sariosiyo)\s+tumani\s+ASIA\s+TECH/gi, staff.branch);
+    }
+
+    // 3. Barcha chek ichidagi so'zlarni shablondagi so'zlarga almashtirish
+    html = html
+      .replace(/Chek №:/g, `${L.receiptNo}:`)
+      .replace(/<span>Sana:<\/span>/g, `<span>${L.date}:</span>`)
+      .replace(/<span>Mijoz:<\/span>/g, `<span>${L.customer}:</span>`)
+      .replace(/<span>Tel:<\/span>/g, `<span>${L.customerPhone}:</span>`)
+      .replace(/<span>(?:To'lov turi|Turi|Usul):<\/span>/g, `<span>${L.method}:</span>`)
+      .replace(/<span>(?:Qabul qildi|Kim tarafdan|Kimdan):<\/span>/g, `<span>${L.cashier}:</span>`)
+      .replace(/<span>(?:Asosiy qarzi|Asosiy qarz):<\/span>/g, `<span>${L.initialDebt}:</span>`)
+      .replace(/<span>(?:Jami to'lagani|Jami kirim):<\/span>/g, `<span>${L.totalPaid}:</span>`)
+      .replace(/<span>(?:TO'LANGAN SUMMA|TO'LOV):<\/span>/g, `<span>${L.paid}:</span>`)
+      .replace(/<span>(?:QOLGAN QARZ|QOLDIQ):<\/span>/g, `<span>${L.remaining}:</span>`);
+
+    // 4. QR kod yozuvi va ko'rsatish/yashirish
+    html = html.replace(
+      /Chekni tekshirish uchun QR kodni skanerlang|Chekni tekshirish uchun QR kod|QR skaner/gi,
+      tpl.qrLabel
+    );
+    if (!tpl.showQr) {
+      html = html.replace(/<div[^>]*>\s*<img[^>]*id="qr[^"]*"[^>]*>[\s\S]*?<\/div>/i, '');
+    }
+
+    // 5. Pastki telefon raqami va xayrlashuv matnini almashtirish
+    const footerLine = `${tpl.footerText}${tpl.showPhoneInFooter ? `<br>${tpl.phone}` : ''}`;
+    html = html.replace(
+      /To['’]lovingiz uchun rahmat!(?:<br>|\s)*Tel:\s*\+?998[\d\s-]+/gi,
+      footerLine
+    );
+    html = html.replace(
+      /Rahmat!\s*\+?998[\d\s-]+/gi,
+      `${tpl.footerText}${tpl.showPhoneInFooter ? ` ${tpl.phone}` : ''}`
+    );
+    html = html.replace(/\+?998[\s-]?99[\s-]?596[\s-]?61[\s-]?22/g, tpl.phone);
+
+    return html;
+  }
+
+  // Har bir yaratilgan iframe'ning contentDocument.write metodini ham tutib olamiz
+  const origCreateElement = document.createElement.bind(document);
+  document.createElement = function (tagName, options) {
+    const el = origCreateElement(tagName, options);
+    if (String(tagName).toLowerCase() === 'iframe') {
+      const hookIframe = () => {
+        try {
+          const iDoc = el.contentWindow && el.contentWindow.document;
+          if (iDoc && !iDoc.__asiatechHooked) {
+            iDoc.__asiatechHooked = true;
+            const origIWrite = iDoc.write.bind(iDoc);
+            iDoc.write = function (markup) {
+              return origIWrite(transformReceiptHtml(markup));
+            };
+          }
+        } catch {}
+      };
+      el.addEventListener('load', hookIframe);
+      setTimeout(hookIframe, 0);
+    }
+    return el;
+  };
+})();
 
   </script>
 </body>
