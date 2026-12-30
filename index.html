@@ -34033,6 +34033,109 @@
   document.body.style.removeProperty("filter");
   document.documentElement.style.removeProperty("filter");
 })();
+(function () {
+  if (window.__asiatechNavFixV1) return;
+  window.__asiatechNavFixV1 = true;
+
+  var STYLE_ID = "at-nav-click-fix-style";
+  var st = document.getElementById(STYLE_ID) || document.createElement("style");
+  st.id = STYLE_ID;
+  st.textContent =
+    "#ms-top-bar, #ms-top-bar *, #ms-sub-tabs, #ms-sub-tabs *, #ms-main-area .page-head, #ms-main-area .page-head * {" +
+      "pointer-events: auto !important;" +
+    "}" +
+    "#ms-top-bar {" +
+      "position: relative;" +
+      "z-index: 900;" +
+    "}" +
+    "#ms-sub-tabs {" +
+      "position: relative;" +
+      "z-index: 850;" +
+    "}";
+  if (!st.parentElement) document.head.appendChild(st);
+
+  // 1. Menyu va tablar ustini yopib turgan ko'rinmas/shaffof bloklarni tozalash
+  document.querySelectorAll("div, section, aside").forEach(function (el) {
+    if (!el || el.id === "at-buyurtma-modal" || el.id === "at-tovarlar-view" || el.id === "ms-top-bar" || el.id === "ms-sub-tabs") return;
+    var cs = getComputedStyle(el);
+    var isFixedCover = cs.position === "fixed" && el.offsetWidth >= window.innerWidth * 0.5 && el.offsetHeight >= window.innerHeight * 0.4;
+    var hasNoText = !(el.innerText || "").trim();
+    if (isFixedCover && (hasNoText || parseFloat(cs.opacity || "1") === 0 || cs.pointerEvents === "none")) {
+      el.remove();
+    }
+  });
+
+  // 2. Yuqori menyu bo'limlarini almashtirish
+  function switchTopSection(topKey, btn) {
+    var topBar = document.getElementById("ms-top-bar");
+    var mainArea = document.getElementById("ms-main-area");
+    var subTabs = document.getElementById("ms-sub-tabs");
+    var prodView = document.getElementById("at-tovarlar-view");
+    var titleEl = document.getElementById("ms-page-title");
+
+    if (topBar) {
+      topBar.querySelectorAll(".nav-item").forEach(function (b) { b.classList.remove("active"); });
+    }
+    if (btn) btn.classList.add("active");
+
+    if (topKey === "goods") {
+      if (prodView) prodView.style.display = "block";
+      if (mainArea) {
+        Array.from(mainArea.children).forEach(function (el) {
+          if (el.id !== "at-tovarlar-view") el.style.display = "none";
+        });
+      }
+      if (subTabs) subTabs.style.display = "none";
+      return;
+    }
+
+    if (prodView) prodView.style.display = "none";
+    if (mainArea) {
+      Array.from(mainArea.children).forEach(function (el) {
+        if (el.id !== "at-tovarlar-view") el.style.display = "";
+      });
+    }
+    if (subTabs) subTabs.style.display = "";
+
+    var customView = document.querySelector('[data-section="' + topKey + '"], #at-' + topKey + '-view, #section-' + topKey);
+    document.querySelectorAll('[data-section], [id^="at-"][id$="-view"]').forEach(function (sec) {
+      if (sec.id === "at-tovarlar-view") return;
+      if (sec.parentElement === mainArea) sec.style.display = "none";
+    });
+    if (customView) customView.style.display = "block";
+
+    if (titleEl && btn) {
+      var label = (btn.textContent || "").replace(/\s*\(\d+\)\s*$/, "").trim();
+      titleEl.textContent = label || "Xaridor buyurtmalari";
+    }
+    if (topKey === "sales" && typeof window.AT_RENDER_ORDERS === "function") {
+      window.AT_RENDER_ORDERS();
+    }
+  }
+
+  // 3. Capture bosqichida menyu tugmalarini ishlashga majburlash
+  document.addEventListener("click", function (e) {
+    var topBtn = e.target.closest && e.target.closest("#ms-top-bar .nav-item");
+    if (topBtn) {
+      var topKey = topBtn.getAttribute("data-top");
+      if (topKey) {
+        switchTopSection(topKey, topBtn);
+      }
+      return;
+    }
+
+    var subTab = e.target.closest && e.target.closest("#ms-sub-tabs .sub-tab");
+    if (subTab) {
+      var subTabs = document.getElementById("ms-sub-tabs");
+      if (subTabs) {
+        subTabs.querySelectorAll(".sub-tab").forEach(function (t) { t.classList.remove("active"); });
+      }
+      subTab.classList.add("active");
+      var titleEl = document.getElementById("ms-page-title");
+      if (titleEl) titleEl.textContent = (subTab.textContent || "").trim();
+    }
+  }, true);
+})();
 
   </script>
 </body>
