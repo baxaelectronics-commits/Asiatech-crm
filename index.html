@@ -32795,6 +32795,322 @@
     true
   );
 })();
+(function () {
+  if (window.__asiatechReceiptEditorV1) return;
+  window.__asiatechReceiptEditorV1 = true;
+
+  const TEMPLATE_KEY = 'asiatech_receipt_template_v1';
+  const COMPANY_KEY = 'asiatech_crm_company_v1';
+
+  const DEFAULT_TEMPLATE = {
+    brand: 'ASIATECH',
+    subtitle: 'Electronics • Savdo va Ombor',
+    phone: '+998 77 777 22 68',
+    telegram: 'https://t.me/Asiatech_uz_bot',
+    footerText: "To'lovingiz uchun rahmat!",
+    qrLabel: 'QR skaner',
+    showQr: true,
+    showSubtitle: true,
+    showPhoneInFooter: true,
+    labels: {
+      receiptNo: 'Chek №',
+      date: 'Sana',
+      customer: 'Mijoz',
+      customerPhone: 'Tel',
+      method: "To'lov turi",
+      cashier: 'Kim tarafdan',
+      initialDebt: 'Asosiy qarz',
+      totalPaid: 'Jami kirim',
+      paid: "TO'LOV",
+      remaining: 'QOLDIQ',
+    },
+  };
+
+  function getCompany() {
+    try {
+      return JSON.parse(localStorage.getItem(COMPANY_KEY) || 'null') || {};
+    } catch {
+      return {};
+    }
+  }
+
+  function getReceiptTemplate() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(TEMPLATE_KEY) || 'null');
+      const comp = getCompany();
+      return {
+        ...DEFAULT_TEMPLATE,
+        ...(saved || {}),
+        brand: (saved && saved.brand) || comp.name || DEFAULT_TEMPLATE.brand,
+        phone: (saved && saved.phone) || comp.phone || DEFAULT_TEMPLATE.phone,
+        labels: {
+          ...DEFAULT_TEMPLATE.labels,
+          ...((saved && saved.labels) || {}),
+        },
+      };
+    } catch {
+      return { ...DEFAULT_TEMPLATE, labels: { ...DEFAULT_TEMPLATE.labels } };
+    }
+  }
+
+  function saveReceiptTemplate(tpl) {
+    localStorage.setItem(TEMPLATE_KEY, JSON.stringify(tpl));
+    window.ASIATECH_RECEIPT_TEMPLATE = tpl;
+  }
+
+  window.ASIATECH_RECEIPT_TEMPLATE = getReceiptTemplate();
+  window.getAsiatechReceiptTemplate = getReceiptTemplate;
+
+  function renderPreviewHtml(tpl) {
+    const sampleQr =
+      'https://api.qrserver.com/v1/create-qr-code/?size=120x120&margin=2&data=' +
+      encodeURIComponent(`${tpl.brand} | ${tpl.phone}`);
+    const L = tpl.labels;
+
+    return `
+      <div style="font-family:'Courier New',monospace;width:250px;margin:0 auto;background:#fff;color:#000;padding:10px;border:1px solid #cbd5e1;font-size:11px;line-height:1.35;">
+        <div style="text-align:center;font-weight:700;font-size:15px;">${tpl.brand}</div>
+        ${tpl.showSubtitle ? `<div style="text-align:center;font-size:10px;">${tpl.subtitle}</div>` : ''}
+        <div style="text-align:center;font-weight:700;">Uzun tumani ASIA TECH</div>
+        <div style="text-align:center;">${L.receiptNo}: 376878</div>
+        <div style="border-top:1px dashed #000;margin:6px 0;"></div>
+        <div style="display:flex;justify-content:space-between;"><span>${L.date}:</span><b>30.12.2026 17:56</b></div>
+        <div style="display:flex;justify-content:space-between;"><span>${L.customer}:</span><b>SOHIB AKA KAMERA</b></div>
+        <div style="display:flex;justify-content:space-between;"><span>${L.customerPhone}:</span><span>+998995966122</span></div>
+        <div style="display:flex;justify-content:space-between;"><span>${L.method}:</span><b>CLIC</b></div>
+        <div style="display:flex;justify-content:space-between;"><span>${L.cashier}:</span><b>HIMOYDINOV B.</b></div>
+        <div style="border-top:1px dashed #000;margin:6px 0;"></div>
+        <div style="display:flex;justify-content:space-between;"><span>${L.initialDebt}:</span><span>780 000 so'm</span></div>
+        <div style="display:flex;justify-content:space-between;"><span>${L.totalPaid}:</span><span>650 000 so'm</span></div>
+        <div style="border:1px solid #000;padding:5px;margin:6px 0;">
+          <div style="display:flex;justify-content:space-between;font-weight:700;"><span>${L.paid}:</span><span>650 000 so'm</span></div>
+          <div style="display:flex;justify-content:space-between;font-weight:700;margin-top:3px;"><span>${L.remaining}:</span><span>130 000 so'm</span></div>
+        </div>
+        ${
+          tpl.showQr
+            ? `<div style="text-align:center;margin:6px 0;">
+                 <img src="${sampleQr}" style="width:86px;height:86px;display:inline-block;">
+                 <div style="font-size:9px;">${tpl.qrLabel}</div>
+               </div>`
+            : ''
+        }
+        <div style="border-top:1px dashed #000;margin:6px 0;"></div>
+        <div style="text-align:center;font-weight:700;">${tpl.footerText}${tpl.showPhoneInFooter ? `<br>${tpl.phone}` : ''}</div>
+      </div>
+    `;
+  }
+
+  function injectReceiptTabIntoCompanyModal() {
+    const modal = document.getElementById('asiatech-company-modal');
+    if (!modal) return;
+
+    const tabBar = modal.querySelector('.ac-tab')?.parentElement;
+    const bodyEl = modal.querySelector('#ac-body');
+    if (!tabBar || !bodyEl) return;
+
+    if (!tabBar.querySelector('[data-tab="receipt"]')) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ac-tab';
+      btn.dataset.tab = 'receipt';
+      btn.textContent = 'Chekni tahrirlash';
+      btn.style.cssText =
+        'padding:8px 14px;border:none;border-radius:6px;cursor:pointer;font-weight:600;background:#e2e8f0;color:#1e293b;';
+      tabBar.appendChild(btn);
+
+      btn.addEventListener('click', () => {
+        setTimeout(() => renderReceiptEditor(modal, bodyEl), 0);
+      });
+    }
+
+    tabBar.querySelectorAll('.ac-tab').forEach((tab) => {
+      if (tab.dataset.tab === 'receipt') return;
+      tab.addEventListener('click', () => {
+        const receiptTab = tabBar.querySelector('[data-tab="receipt"]');
+        if (receiptTab) {
+          receiptTab.style.background = '#e2e8f0';
+          receiptTab.style.color = '#1e293b';
+        }
+      });
+    });
+  }
+
+  function renderReceiptEditor(modal, bodyEl) {
+    const tpl = getReceiptTemplate();
+    const L = tpl.labels;
+
+    modal.querySelectorAll('.ac-tab').forEach((t) => {
+      const active = t.dataset.tab === 'receipt';
+      t.style.background = active ? '#0284c7' : '#e2e8f0';
+      t.style.color = active ? '#fff' : '#1e293b';
+    });
+
+    bodyEl.innerHTML = `
+      <div style="display:grid;grid-template-columns:1.25fr 0.75fr;gap:16px;align-items:start;">
+        <form id="ac-receipt-form" style="display:grid;gap:10px;font-size:13px;">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <div>
+              <label style="font-weight:700;display:block;margin-bottom:3px;">Kompaniya nomi</label>
+              <input id="rt-brand" type="text" value="${tpl.brand}" style="width:100%;padding:7px;border:1px solid #cbd5e1;border-radius:6px;">
+            </div>
+            <div>
+              <label style="font-weight:700;display:block;margin-bottom:3px;">Do'kon telefoni</label>
+              <input id="rt-phone" type="text" value="${tpl.phone}" style="width:100%;padding:7px;border:1px solid #cbd5e1;border-radius:6px;">
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <div>
+              <label style="font-weight:700;display:block;margin-bottom:3px;">Pastki taglavha</label>
+              <input id="rt-subtitle" type="text" value="${tpl.subtitle}" style="width:100%;padding:7px;border:1px solid #cbd5e1;border-radius:6px;">
+            </div>
+            <div>
+              <label style="font-weight:700;display:block;margin-bottom:3px;">Pastki xayrlashuv matni</label>
+              <input id="rt-footer" type="text" value="${tpl.footerText}" style="width:100%;padding:7px;border:1px solid #cbd5e1;border-radius:6px;">
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <div>
+              <label style="font-weight:700;display:block;margin-bottom:3px;">QR tagidagi yozuv</label>
+              <input id="rt-qr-label" type="text" value="${tpl.qrLabel}" style="width:100%;padding:7px;border:1px solid #cbd5e1;border-radius:6px;">
+            </div>
+            <div>
+              <label style="font-weight:700;display:block;margin-bottom:3px;">Telegram havola</label>
+              <input id="rt-tg" type="text" value="${tpl.telegram}" style="width:100%;padding:7px;border:1px solid #cbd5e1;border-radius:6px;">
+            </div>
+          </div>
+
+          <div style="font-weight:700;color:#0f172a;margin-top:4px;">Chek ichidagi so'zlarni tuzatish</div>
+          <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;">
+            <input id="rl-no" type="text" value="${L.receiptNo}" placeholder="Chek №" style="padding:6px;border:1px solid #cbd5e1;border-radius:6px;">
+            <input id="rl-date" type="text" value="${L.date}" placeholder="Sana" style="padding:6px;border:1px solid #cbd5e1;border-radius:6px;">
+            <input id="rl-customer" type="text" value="${L.customer}" placeholder="Mijoz" style="padding:6px;border:1px solid #cbd5e1;border-radius:6px;">
+            <input id="rl-phone" type="text" value="${L.customerPhone}" placeholder="Tel" style="padding:6px;border:1px solid #cbd5e1;border-radius:6px;">
+            <input id="rl-method" type="text" value="${L.method}" placeholder="To'lov turi" style="padding:6px;border:1px solid #cbd5e1;border-radius:6px;">
+            <input id="rl-cashier" type="text" value="${L.cashier}" placeholder="Kim tarafdan" style="padding:6px;border:1px solid #cbd5e1;border-radius:6px;">
+            <input id="rl-init" type="text" value="${L.initialDebt}" placeholder="Asosiy qarz" style="padding:6px;border:1px solid #cbd5e1;border-radius:6px;">
+            <input id="rl-total" type="text" value="${L.totalPaid}" placeholder="Jami kirim" style="padding:6px;border:1px solid #cbd5e1;border-radius:6px;">
+            <input id="rl-paid" type="text" value="${L.paid}" placeholder="TO'LOV" style="padding:6px;border:1px solid #cbd5e1;border-radius:6px;">
+            <input id="rl-rem" type="text" value="${L.remaining}" placeholder="QOLDIQ" style="padding:6px;border:1px solid #cbd5e1;border-radius:6px;">
+          </div>
+
+          <div style="display:flex;flex-wrap:wrap;gap:14px;margin-top:4px;">
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+              <input id="rt-show-qr" type="checkbox" ${tpl.showQr ? 'checked' : ''}> QR kod chiqsin
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+              <input id="rt-show-sub" type="checkbox" ${tpl.showSubtitle ? 'checked' : ''}> Taglavha chiqsin
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+              <input id="rt-show-phone" type="checkbox" ${tpl.showPhoneInFooter ? 'checked' : ''}> Nomer chiqsin
+            </label>
+          </div>
+
+          <div style="display:flex;gap:8px;margin-top:6px;">
+            <button type="submit" style="background:#16a34a;color:#fff;border:none;padding:9px 16px;border-radius:6px;cursor:pointer;font-weight:700;">Saqlash</button>
+            <button id="rt-reset" type="button" style="background:#64748b;color:#fff;border:none;padding:9px 14px;border-radius:6px;cursor:pointer;font-weight:600;">Standartga qaytarish</button>
+          </div>
+        </form>
+
+        <div>
+          <div style="font-weight:700;font-size:13px;margin-bottom:6px;color:#0f172a;">Jonli ko'rinish</div>
+          <div id="rt-preview">${renderPreviewHtml(tpl)}</div>
+        </div>
+      </div>
+    `;
+
+    const form = bodyEl.querySelector('#ac-receipt-form');
+    const preview = bodyEl.querySelector('#rt-preview');
+
+    function collectForm() {
+      return {
+        brand: form.querySelector('#rt-brand').value.trim() || DEFAULT_TEMPLATE.brand,
+        phone: form.querySelector('#rt-phone').value.trim() || DEFAULT_TEMPLATE.phone,
+        subtitle: form.querySelector('#rt-subtitle').value.trim(),
+        footerText: form.querySelector('#rt-footer').value.trim(),
+        qrLabel: form.querySelector('#rt-qr-label').value.trim(),
+        telegram: form.querySelector('#rt-tg').value.trim() || DEFAULT_TEMPLATE.telegram,
+        showQr: form.querySelector('#rt-show-qr').checked,
+        showSubtitle: form.querySelector('#rt-show-sub').checked,
+        showPhoneInFooter: form.querySelector('#rt-show-phone').checked,
+        labels: {
+          receiptNo: form.querySelector('#rl-no').value.trim() || DEFAULT_TEMPLATE.labels.receiptNo,
+          date: form.querySelector('#rl-date').value.trim() || DEFAULT_TEMPLATE.labels.date,
+          customer: form.querySelector('#rl-customer').value.trim() || DEFAULT_TEMPLATE.labels.customer,
+          customerPhone: form.querySelector('#rl-phone').value.trim() || DEFAULT_TEMPLATE.labels.customerPhone,
+          method: form.querySelector('#rl-method').value.trim() || DEFAULT_TEMPLATE.labels.method,
+          cashier: form.querySelector('#rl-cashier').value.trim() || DEFAULT_TEMPLATE.labels.cashier,
+          initialDebt: form.querySelector('#rl-init').value.trim() || DEFAULT_TEMPLATE.labels.initialDebt,
+          totalPaid: form.querySelector('#rl-total').value.trim() || DEFAULT_TEMPLATE.labels.totalPaid,
+          paid: form.querySelector('#rl-paid').value.trim() || DEFAULT_TEMPLATE.labels.paid,
+          remaining: form.querySelector('#rl-rem').value.trim() || DEFAULT_TEMPLATE.labels.remaining,
+        },
+      };
+    }
+
+    form.addEventListener('input', () => {
+      preview.innerHTML = renderPreviewHtml(collectForm());
+    });
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const next = collectForm();
+      saveReceiptTemplate(next);
+      preview.innerHTML = renderPreviewHtml(next);
+      alert('Chek matni saqlandi!');
+    });
+
+    form.querySelector('#rt-reset').addEventListener('click', () => {
+      saveReceiptTemplate({ ...DEFAULT_TEMPLATE, labels: { ...DEFAULT_TEMPLATE.labels } });
+      renderReceiptEditor(modal, bodyEl);
+    });
+  }
+
+  // Chek chop etishda saqlangan shablonni qo'llash (iframe ichidagi HTML'ni boyitish)
+  const nativeWrite = Document.prototype.write;
+  Document.prototype.write = function (html) {
+    if (
+      typeof html === 'string' &&
+      /Chek №:/i.test(html) &&
+      /ASIATECH/i.test(html) &&
+      !html.includes('data-asiatech-tpl-applied')
+    ) {
+      const tpl = getReceiptTemplate();
+      const L = tpl.labels;
+
+      html = html
+        .replace('data-asiatech-tpl-applied', '')
+        .replace(/<title>Chek_(\d+)<\/title>/i, `<title>${tpl.brand}_Chek_$1</title>`)
+        .replace(/>ASIATECH</i, `>${tpl.brand}<`)
+        .replace(/Chek №:/g, `${L.receiptNo}:`)
+        .replace(/<span>Sana:<\/span>/g, `<span>${L.date}:</span>`)
+        .replace(/<span>Mijoz:<\/span>/g, `<span>${L.customer}:</span>`)
+        .replace(/<span>Tel:<\/span>/g, `<span>${L.customerPhone}:</span>`)
+        .replace(/<span>To'lov turi:<\/span>/g, `<span>${L.method}:</span>`)
+        .replace(/<span>Kim tarafdan:<\/span>/g, `<span>${L.cashier}:</span>`)
+        .replace(/<span>Asosiy qarz:<\/span>/g, `<span>${L.initialDebt}:</span>`)
+        .replace(/<span>Jami kirim:<\/span>/g, `<span>${L.totalPaid}:</span>`)
+        .replace(/<span>TO'LOV:<\/span>/g, `<span>${L.paid}:</span>`)
+        .replace(/<span>QOLDIQ:<\/span>/g, `<span>${L.remaining}:</span>`)
+        .replace(/QR skaner/g, tpl.qrLabel)
+        .replace(
+          /Rahmat! \+998[\d\s-]+/i,
+          `${tpl.footerText}${tpl.showPhoneInFooter ? ` ${tpl.phone}` : ''}`
+        );
+
+      if (!tpl.showQr) {
+        html = html.replace(/<img id="qr"[^>]*>/i, '');
+      }
+      html = html.replace('</body>', '<span data-asiatech-tpl-applied style="display:none"></span></body>');
+    }
+    return nativeWrite.call(this, html);
+  };
+
+  const obs = new MutationObserver(() => injectReceiptTabIntoCompanyModal());
+  obs.observe(document.body, { childList: true, subtree: true });
+  injectReceiptTabIntoCompanyModal();
+})();
 
   </script>
 </body>
