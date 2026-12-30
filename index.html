@@ -33111,6 +33111,29 @@
   obs.observe(document.body, { childList: true, subtree: true });
   injectReceiptTabIntoCompanyModal();
 })();
+(function () {
+  const NEW_PHONE = '+998 77 777 22 68';
+  const OLD_PHONE_REGEX = /\+?998[\s-]?99[\s-]?596[\s-]?61[\s-]?22/g;
+
+  // 1) localStorage dagi saqlangan kompaniya va chek shablonlarini darhol yangilash
+  ['asiatech_crm_company_v1', 'asiatech_receipt_template_v1'].forEach((key) => {
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw && OLD_PHONE_REGEX.test(raw)) {
+        localStorage.setItem(key, raw.replace(OLD_PHONE_REGEX, NEW_PHONE));
+      }
+    } catch {}
+  });
+
+  // 2) Chop etilayotgan har qanday chek/PDF ichidagi eski raqamni almashtirish
+  const origWrite = Document.prototype.write;
+  Document.prototype.write = function (html) {
+    if (typeof html === 'string') {
+      html = html.replace(OLD_PHONE_REGEX, NEW_PHONE);
+    }
+    return origWrite.call(this, html);
+  };
+})();
 
   </script>
 </body>
