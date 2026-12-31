@@ -35233,6 +35233,90 @@
   }
   setTimeout(refreshFromLedger, 300);
 })();
+(function () {
+  if (window.__asiatechHideSalesDebtUiV8) return;
+  window.__asiatechHideSalesDebtUiV8 = true;
+
+  var STYLE_ID = "at-hide-sales-debt-style";
+
+  function addStyle() {
+    if (document.getElementById(STYLE_ID)) return;
+    var st = document.createElement("style");
+    st.id = STYLE_ID;
+    st.textContent =
+      ".at-hidden-debt-ui { display: none !important; visibility: hidden !important; pointer-events: none !important; }";
+    document.head.appendChild(st);
+  }
+
+  function isSalesActive() {
+    var topBar = document.getElementById("ms-top-bar");
+    if (topBar) {
+      var active = topBar.querySelector(".active, .nav-item.active, [aria-current='page']");
+      if (active && /sotuvlar/i.test(active.textContent || "")) return true;
+    }
+    return (document.body && document.body.innerText || "").indexOf("Xaridor buyurtmasi") !== -1;
+  }
+
+  function hideDebtInSales() {
+    if (!isSalesActive()) return;
+    addStyle();
+
+    // 1. Ustiga chiqib qolgan "Asosiy qarzi / Jami kirim qilgani / Qolgan qarzi" oynasi va backdrop'ini yashirish
+    document.querySelectorAll("div, section, dialog").forEach(function (el) {
+      if (el.id === "ms-top-bar" || el.closest("#at-company-direct-modal")) return;
+      var txt = el.innerText || "";
+      var isDebtModal =
+        txt.indexOf("Asosiy qarzi") !== -1 &&
+        txt.indexOf("Jami kirim qilgani") !== -1 &&
+        txt.indexOf("Qolgan qarzi") !== -1 &&
+        el.offsetHeight < 760 &&
+        el.offsetWidth < 1000;
+
+      if (isDebtModal) {
+        el.classList.add("at-hidden-debt-ui");
+        var parent = el.parentElement;
+        if (parent && parent !== document.body && parent.offsetWidth >= window.innerWidth * 0.75) {
+          parent.classList.add("at-hidden-debt-ui");
+        }
+      }
+    });
+
+    // 2. Xaridor buyurtmasi ichidagi "Qarzdorligi (...)" ogohlantirish qatorini yashirish
+    document.querySelectorAll("div, span, p").forEach(function (box) {
+      var t = box.innerText || "";
+      if (
+        (t.indexOf("Qarzdorligi (") !== -1 ||
+          t.indexOf("To‘langan (Qarzdorlik:") !== -1 ||
+          t.indexOf("CRM qarz qoldig‘i") !== -1) &&
+        box.offsetHeight < 110
+      ) {
+        box.classList.add("at-hidden-debt-ui");
+      }
+    });
+
+    // 3. Buyurtma oynasidagi barcha kiritish maydonlari va tugmalarni faol qoldirish
+    document.querySelectorAll("div, section, dialog").forEach(function (modal) {
+      if (modal.classList.contains("at-hidden-debt-ui")) return;
+      var t = modal.innerText || "";
+      if (t.indexOf("Xaridor buyurtmasi") === -1 || modal.offsetWidth < 500) return;
+
+      modal.querySelectorAll("input, select, textarea, button").forEach(function (ctrl) {
+        ctrl.disabled = false;
+        ctrl.readOnly = false;
+        ctrl.style.pointerEvents = "auto";
+        ctrl.style.opacity = "1";
+      });
+    });
+  }
+
+  var observer = new MutationObserver(hideDebtInSales);
+  if (document.body) {
+    observer.observe(document.body, { childList: true, subtree: true });
+  }
+
+  setInterval(hideDebtInSales, 300);
+  hideDebtInSales();
+})();
 
   </script>
 </body>
