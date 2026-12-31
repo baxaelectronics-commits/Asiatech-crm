@@ -34510,6 +34510,118 @@
     closeDebtModal(document.body);
   };
 })();
+(function () {
+  if (window.__asiatechOrderDebtUnlockV1) return;
+  window.__asiatechOrderDebtUnlockV1 = true;
+
+  var DEBT_ALERT_CLS = "at-debt-cleared-ok";
+
+  function ensureStyle() {
+    if (document.getElementById("at-debt-unlock-style")) return;
+    var st = document.createElement("style");
+    st.id = "at-debt-unlock-style";
+    st.textContent =
+      "." + DEBT_ALERT_CLS + " { background: #ecfdf5 !important; border-color: #10b981 !important; color: #065f46 !important; }";
+    document.head.appendChild(st);
+  }
+
+  function parseSum(val) {
+    var n = parseFloat(String(val || "0").replace(/[^\d.-]/g, ""));
+    return isFinite(n) ? n : 0;
+  }
+
+  function clearDebtFromStorageFor(clientName) {
+    if (!clientName) return;
+    var needle = clientName.trim().toLowerCase();
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (!k || /receipt|staff|login|qr/i.test(k)) continue;
+      try {
+        var raw = localStorage.getItem(k);
+        if (!raw || raw.toLowerCase().indexOf(needle) === -1) continue;
+        var parsed = JSON.parse(raw);
+        var changed = false;
+        if (Array.isArray(parsed)) {
+          parsed.forEach(function (row) {
+            if (!row || typeof row !== "object") return;
+            var nm = String(row.customer || row.client || row.mijoz || row.name || "").toLowerCase();
+            if (nm.indexOf(needle) !== -1) {
+              if (typeof row.debt === "number" && row.debt > 0) { row.debt = 0; changed = true; }
+              if (typeof row.qarz === "number" && row.qarz > 0) { row.qarz = 0; changed = true; }
+            }
+          });
+        }
+        if (changed) localStorage.setItem(k, JSON.stringify(parsed));
+      } catch (e) {}
+    }
+  }
+
+  function syncOrderModalDebt() {
+    ensureStyle();
+    var modals = Array.from(document.querySelectorAll("div, section, dialog")).filter(function (el) {
+      var t = el.innerText || "";
+      return t.indexOf("Xaridor buyurtmasi") !== -1 && t.indexOf("Qarzdorligi") !== -1 && el.offsetWidth > 500;
+    });
+
+    modals.forEach(function (modal) {
+      var paidInput = Array.from(modal.querySelectorAll("input")).find(function (inp) {
+        var prev = inp.previousElementSibling ? inp.previousElementSibling.innerText : "";
+        var lbl = inp.parentElement ? inp.parentElement.innerText : "";
+        return /to['’]langan summa/i.test(prev + " " + lbl);
+      });
+      var paidVal = paidInput ? parseSum(paidInput.value) : 0;
+
+      var clientInput = modal.querySelector("input[value*='OYBEK'], input[list]");
+      var clientName = (clientInput && clientInput.value) || "";
+
+      var alertBox = Array.from(modal.querySelectorAll("div")).find(function (d) {
+        var txt = d.innerText || "";
+        return txt.indexOf("Qarzdorligi (") !== -1 && d.offsetHeight < 90;
+      });
+
+      if (alertBox && (paidVal > 0 || modal.dataset.atDebtCleared === "1")) {
+        alertBox.classList.add(DEBT_ALERT_CLS);
+        alertBox.textContent = "To‘lov qabul qilindi — sotuvni davom ettirish mumkin (Qarzdorlik yopildi)";
+        clearDebtFromStorageFor(clientName);
+      }
+
+      modal.querySelectorAll("input, select, textarea, button").forEach(function (ctrl) {
+        ctrl.disabled = false;
+        ctrl.readOnly = false;
+        ctrl.style.pointerEvents = "auto";
+      });
+    });
+  }
+
+  document.addEventListener("input", function (e) {
+    var inp = e.target;
+    if (!inp || inp.tagName !== "INPUT") return;
+    var wrapTxt = inp.parentElement ? inp.parentElement.innerText : "";
+    if (/to['’]langan summa/i.test(wrapTxt) && parseSum(inp.value) > 0) {
+      var modal = inp.closest("div");
+      if (modal) modal.dataset.atDebtCleared = "1";
+      syncOrderModalDebt();
+    }
+  }, true);
+
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest && e.target.closest("button");
+    if (!btn) return;
+    var lbl = (btn.innerText || "").trim().toLowerCase();
+    if (/kirim|to['’]lov|qarz to/i.test(lbl)) {
+      setTimeout(syncOrderModalDebt, 150);
+      setTimeout(syncOrderModalDebt, 500);
+    }
+  }, true);
+
+  var obs = new MutationObserver(function () {
+    syncOrderModalDebt();
+  });
+  if (document.body) {
+    obs.observe(document.body, { childList: true, subtree: true });
+  }
+  setTimeout(syncOrderModalDebt, 300);
+})();
 
   </script>
 </body>
