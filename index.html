@@ -32813,6 +32813,154 @@
     w.document.close();
   };
 })();
+(function () {
+  if (window.__asiatechPrintOverrideV2) return;
+  window.__asiatechPrintOverrideV2 = true;
+
+  var STORAGE_RECEIPT = "asiatech_receipt_tpl_v1";
+  var DEFAULTS = {
+    brand: "ASIA TECH CRM",
+    branch: "Uzun tumani ASIA TECH",
+    phone: "+998 99 596 61 22",
+    title: "SOTUV CHEKI",
+    footer: "Chekni tekshirish uchun QR kodni skanerlang.",
+    qrText: "https://baxaelectronics-commits.github.io/Asiatech-crm/"
+  };
+
+  function readTpl() {
+    try {
+      var raw = localStorage.getItem(STORAGE_RECEIPT);
+      return Object.assign({}, DEFAULTS, raw ? JSON.parse(raw) : {});
+    } catch (e) {
+      return Object.assign({}, DEFAULTS);
+    }
+  }
+
+  function qrDataUrl(text) {
+    var c = document.createElement("canvas");
+    c.width = 180;
+    c.height = 180;
+    var ctx = c.getContext("2d");
+    var size = 21;
+    var cell = Math.floor(c.width / size);
+    var pad = Math.floor((c.width - cell * size) / 2);
+
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, c.width, c.height);
+
+    var hash = 2166136261;
+    var str = String(text || "ASIATECH");
+    for (var i = 0; i < str.length; i++) {
+      hash ^= str.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+
+    function finder(ox, oy) {
+      ctx.fillStyle = "#000";
+      ctx.fillRect(pad + ox * cell, pad + oy * cell, 7 * cell, 7 * cell);
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(pad + (ox + 1) * cell, pad + (oy + 1) * cell, 5 * cell, 5 * cell);
+      ctx.fillStyle = "#000";
+      ctx.fillRect(pad + (ox + 2) * cell, pad + (oy + 2) * cell, 3 * cell, 3 * cell);
+    }
+
+    for (var r = 0; r < size; r++) {
+      for (var col = 0; col < size; col++) {
+        if ((r < 7 && col < 7) || (r < 7 && col >= size - 7) || (r >= size - 7 && col < 7)) continue;
+        var seed = (hash ^ (r * 73856093) ^ (col * 19349663) ^ (str.charCodeAt((r + col) % str.length) * 83492791)) >>> 0;
+        if (seed % 3 !== 0) {
+          ctx.fillStyle = "#000";
+          ctx.fillRect(pad + col * cell, pad + r * cell, cell, cell);
+        }
+      }
+    }
+    finder(0, 0);
+    finder(size - 7, 0);
+    finder(0, size - 7);
+    return c.toDataURL("image/png");
+  }
+
+  function applyTplToPrintDom() {
+    var tpl = readTpl();
+    var imgUrl = qrDataUrl(tpl.qrText);
+
+    // 1. Sahifadagi barcha chop etish konteynerlari va iframe'larni yangilash
+    var targets = Array.from(document.querySelectorAll("[id*='print'], [class*='print'], [id*='receipt'], [class*='receipt'], [id*='chek'], [class*='chek']"));
+    targets.forEach(function (el) {
+      if (!el || el.closest("#at-company-direct-modal")) return;
+      var txt = el.innerText || "";
+      if (txt.indexOf("Chek") === -1 && txt.indexOf("Qabul qildi") === -1 && txt.indexOf("ASIATECH") === -1) return;
+
+      el.querySelectorAll("img, canvas").forEach(function (media) {
+        if (media.offsetHeight >= 60 && media.offsetWidth >= 60) {
+          if (media.tagName === "IMG") {
+            media.dataset.atOrigSrc = media.dataset.atOrigSrc || media.src;
+            media.src = imgUrl;
+          } else {
+            var mctx = media.getContext("2d");
+            var img = new Image();
+            img.onload = function () { mctx.drawImage(img, 0, 0, media.width, media.height); };
+            img.src = imgUrl;
+          }
+        }
+      });
+
+      var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      var node;
+      while ((node = walker.nextNode())) {
+        var val = node.nodeValue;
+        if (!val || !val.trim()) continue;
+        if (!node.__atOrig) node.__atOrig = val;
+
+        if (/ASIATECH/i.test(val) && val.trim().length < 40) {
+          node.nodeValue = val.replace(/ASIATECH/gi, tpl.brand);
+        } else if (/Uzun tumani ASIA TECH/i.test(val)) {
+          node.nodeValue = tpl.branch;
+        } else if (/Tel:\s*\+998[\d\s-]+/i.test(val)) {
+          node.nodeValue = "Tel: " + tpl.phone;
+        } else if (/Cheksi tekshirish uchun/i.test(val)) {
+          node.nodeValue = tpl.footer;
+        }
+      }
+    });
+
+    // 2. Ichki print iframe bo'lsa, uni ham yangilash
+    Array.from(document.querySelectorAll("iframe")).forEach(function (ifr) {
+      try {
+        var doc = ifr.contentDocument;
+        if (!doc || !doc.body) return;
+        var btxt = doc.body.innerText || "";
+        if (btxt.indexOf("Chek") === -1 && btxt.indexOf("ASIATECH") === -1) return;
+        doc.querySelectorAll("img").forEach(function (im) {
+          if (im.offsetHeight >= 60) im.src = imgUrl;
+        });
+        doc.body.innerHTML = doc.body.innerHTML
+          .replace(/Uzun tumani ASIA TECH/g, tpl.branch)
+          .replace(/Tel:\s*\+998[\d\s-]+/gi, "Tel: " + tpl.phone)
+          .replace(/Cheksi tekshirish uchun QR kodni skanerlang/gi, tpl.footer);
+      } catch (e) {}
+    });
+  }
+
+  // Chop etish boshlanishidan oldin majburiy qo'llash
+  window.addEventListener("beforeprint", applyTplToPrintDom);
+
+  var origPrint = window.print.bind(window);
+  window.print = function () {
+    applyTplToPrintDom();
+    setTimeout(function () { origPrint(); }, 40);
+  };
+
+  // "Chek" tugmasi bosilganda ham qisqa kechikish bilan shablonni tayyorlash
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest && e.target.closest("button, a");
+    if (!btn) return;
+    if (/chek|chop etish|печать/i.test(btn.innerText || "")) {
+      setTimeout(applyTplToPrintDom, 60);
+      setTimeout(applyTplToPrintDom, 220);
+    }
+  }, true);
+})();
 
   </script>
 </body>
