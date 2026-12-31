@@ -35028,6 +35028,211 @@
   setTimeout(applyRealDebtInSalesModal, 300);
   window.AT_SYNC_REAL_CRM_DEBT = applyRealDebtInSalesModal;
 })();
+(function () {
+  if (window.__asiatechExactDebtSyncV7) return;
+  window.__asiatechExactDebtSyncV7 = true;
+
+  var LEDGER_KEY = "asiatech_exact_debt_ledger_v7";
+
+  function norm(s) {
+    return String(s || "")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim();
+  }
+
+  function parseAmt(v) {
+    var n = parseFloat(String(v || "0").replace(/[^\d.-]/g, ""));
+    return isFinite(n) ? n : 0;
+  }
+
+  function fmt(n) {
+    return Math.max(0, Math.round(n || 0)).toLocaleString("ru-RU") + " so‘m";
+  }
+
+  function readLedger() {
+    try {
+      return JSON.parse(localStorage.getItem(LEDGER_KEY) || "{}") || {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function writeLedger(map) {
+    try {
+      localStorage.setItem(LEDGER_KEY, JSON.stringify(map));
+    } catch (e) {}
+  }
+
+  function getActiveClientName() {
+    var saleModal = Array.from(document.querySelectorAll("div, section, dialog")).find(function (el) {
+      var t = el.innerText || "";
+      return t.indexOf("Xaridor buyurtmasi") !== -1 && el.offsetWidth > 500;
+    });
+    if (!saleModal) return "";
+    var inp = Array.from(saleModal.querySelectorAll("input")).find(function (i) {
+      var lbl = (i.parentElement && i.parentElement.innerText) || "";
+      return /kontragent/i.test(lbl);
+    });
+    return inp ? inp.value.trim() : "";
+  }
+
+  function findDebtModal() {
+    return Array.from(document.querySelectorAll("div, section, dialog")).find(function (el) {
+      var t = el.innerText || "";
+      return (
+        t.indexOf("Asosiy qarzi") !== -1 &&
+        t.indexOf("Jami kirim qilgani") !== -1 &&
+        t.indexOf("Qolgan qarzi") !== -1 &&
+        el.offsetHeight < 740
+      );
+    });
+  }
+
+  function syncDebtBoxes(modal, baseDebt, paidTotal) {
+    var remain = Math.max(0, baseDebt - paidTotal);
+    var cards = Array.from(modal.querySelectorAll("div")).filter(function (d) {
+      return d.children.length <= 2 && d.offsetHeight > 50 && d.offsetHeight < 150 && d.offsetWidth > 120;
+    });
+
+    cards.forEach(function (card) {
+      var t = card.innerText || "";
+      if (/asosiy qarzi/i.test(t)) {
+        var b = card.querySelector("b, strong, div:last-child");
+        if (b) b.textContent = fmt(baseDebt);
+      } else if (/jami kirim qilgani/i.test(t)) {
+        var b2 = card.querySelector("b, strong, div:last-child");
+        if (b2) b2.textContent = fmt(paidTotal);
+      } else if (/qolgan qarzi/i.test(t)) {
+        var b3 = card.querySelector("b, strong, div:last-child");
+        if (b3) b3.textContent = fmt(remain);
+      }
+    });
+
+    return remain;
+  }
+
+  function applyToSaleModal(clientName, remain) {
+    var key = norm(clientName);
+    if (!key) return;
+    var ledger = readLedger();
+    ledger[key] = remain;
+    writeLedger(ledger);
+
+    document.querySelectorAll("div, section, dialog").forEach(function (modal) {
+      var t = modal.innerText || "";
+      if (t.indexOf("Xaridor buyurtmasi") === -1 || modal.offsetWidth < 500) return;
+
+      var inp = Array.from(modal.querySelectorAll("input")).find(function (i) {
+        var lbl = (i.parentElement && i.parentElement.innerText) || "";
+        return /kontragent/i.test(lbl);
+      });
+      var curKey = norm(inp && inp.value);
+      if (curKey !== key) return;
+
+      var statusBox = Array.from(modal.querySelectorAll("div, span, p")).find(function (el) {
+        var txt = el.innerText || "";
+        return (
+          (txt.indexOf("Qarzdorligi (") !== -1 ||
+            txt.indexOf("To‘langan (Qarzdorlik:") !== -1 ||
+            txt.indexOf("CRM qarz qoldig‘i") !== -1) &&
+          el.offsetHeight < 100
+        );
+      });
+
+      if (statusBox) {
+        if (remain <= 0) {
+          statusBox.style.setProperty("background", "#ecfdf5", "important");
+          statusBox.style.setProperty("border-color", "#10b981", "important");
+          statusBox.style.setProperty("color", "#065f46", "important");
+          statusBox.textContent = "Qarzdorligi (" + clientName + "): 0 so‘m — sotuv boshlash mumkin";
+        } else {
+          statusBox.style.setProperty("background", "#fef2f2", "important");
+          statusBox.style.setProperty("border-color", "#ef4444", "important");
+          statusBox.style.setProperty("color", "#b91c1c", "important");
+          statusBox.textContent = "Qarzdorligi (" + clientName + "): " + fmt(remain) + " (sotuvga ruxsat berilgan)";
+        }
+      }
+
+      modal.querySelectorAll("input, select, textarea, button").forEach(function (ctrl) {
+        ctrl.disabled = false;
+        ctrl.readOnly = false;
+        ctrl.style.pointerEvents = "auto";
+        ctrl.style.opacity = "1";
+      });
+    });
+  }
+
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest && e.target.closest("button");
+    if (!btn) return;
+    var label = (btn.innerText || "").trim().toLowerCase();
+
+    if (label === "kirim qilish") {
+      var modal = findDebtModal();
+      if (!modal) return;
+
+      var amtInp = modal.querySelector("input[placeholder*='Kirim summasi'], input[placeholder*='masalan']");
+      var noteInp = modal.querySelector("input[placeholder*='Izoh']");
+      var addAmt = parseAmt(amtInp && amtInp.value);
+      if (addAmt <= 0) return;
+
+      var txt = modal.innerText || "";
+      var baseMatch = txt.match(/Asosiy\s*qarzi[\s\S]{0,60}?([\d\s\u00a0]+)\s*so/i);
+      var paidMatch = txt.match(/Jami\s*kirim\s*qilgani[\s\S]{0,60}?([\d\s\u00a0]+)\s*so/i);
+
+      var baseDebt = baseMatch ? parseAmt(baseMatch[1]) : 0;
+      var prevPaid = paidMatch ? parseAmt(paidMatch[1]) : 0;
+      var newPaid = prevPaid + addAmt;
+      var remain = syncDebtBoxes(modal, baseDebt, newPaid);
+
+      // To'lovlar tarixi jadvaliga yozish
+      var tblBody = modal.querySelector("table tbody");
+      if (tblBody) {
+        if (/to['’]lovlar tarixi bo['’]sh/i.test(tblBody.innerText || "")) {
+          tblBody.innerHTML = "";
+        }
+        var rowCount = tblBody.querySelectorAll("tr").length + 1;
+        var dtInp = modal.querySelector("input[value*='2026']");
+        var tr = document.createElement("tr");
+        tr.innerHTML =
+          "<td>" + rowCount + "</td>" +
+          "<td>" + (dtInp ? dtInp.value : new Date().toLocaleString()) + "</td>" +
+          "<td>" + ((noteInp && noteInp.value.trim()) || "Naqd") + "</td>" +
+          "<td style='color:#059669;font-weight:700;'>+" + fmt(addAmt) + "</td>" +
+          "<td><button type='button' style='background:#2563eb;color:#fff;border:0;padding:4px 8px;border-radius:5px;'>Chek</button></td>";
+        tblBody.appendChild(tr);
+      }
+
+      if (amtInp) amtInp.value = "";
+      var clientName = getActiveClientName() || ((modal.innerText || "").split("\n")[0] || "").trim();
+      applyToSaleModal(clientName, remain);
+
+      setTimeout(function () {
+        var wrap = modal.parentElement;
+        modal.style.setProperty("display", "none", "important");
+        if (wrap && wrap !== document.body && wrap.offsetWidth >= window.innerWidth * 0.75) {
+          wrap.style.setProperty("display", "none", "important");
+        }
+      }, 250);
+    }
+  }, true);
+
+  function refreshFromLedger() {
+    var ledger = readLedger();
+    var clientName = getActiveClientName();
+    var key = norm(clientName);
+    if (key && ledger[key] !== undefined) {
+      applyToSaleModal(clientName, ledger[key]);
+    }
+  }
+
+  var mo = new MutationObserver(refreshFromLedger);
+  if (document.body) {
+    mo.observe(document.body, { childList: true, subtree: true });
+  }
+  setTimeout(refreshFromLedger, 300);
+})();
 
   </script>
 </body>
