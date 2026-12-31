@@ -33454,6 +33454,108 @@
     patchExisting();
   }
 })();
+(function () {
+  if (window.__asiatechPhoneScriptV8) return;
+  window.__asiatechPhoneScriptV8 = true;
+
+  var DEFAULT_PHONE = "+998777772268";
+  var STORAGE_KEY = "asiatech_receipt_tpl_v1";
+
+  function getPhone() {
+    try {
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        var data = JSON.parse(raw);
+        if (data && typeof data.phone === "string" && data.phone.trim()) {
+          return data.phone.trim();
+        }
+      }
+    } catch (e) {}
+    return DEFAULT_PHONE;
+  }
+
+  function replacePhones(text) {
+    if (typeof text !== "string") return text;
+    var phone = getPhone();
+    return text
+      .replace(/\+998[\s-]*99[\s-]*596[\s-]*61[\s-]*22/g, phone)
+      .replace(/(To['’]lovingiz uchun rahmat![\s\S]{0,180}?Tel:\s*)(\+998[\d\s-]+)/gi, "$1" + phone);
+  }
+
+  try {
+    var tpl = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+    if (!tpl.phone || tpl.phone === "+998 99 596 61 22" || tpl.phone === "+998") {
+      tpl.phone = DEFAULT_PHONE;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(tpl));
+    }
+  } catch (e) {}
+
+  var origWrite = Document.prototype.write;
+  Document.prototype.write = function () {
+    var args = Array.prototype.slice.call(arguments).map(replacePhones);
+    return origWrite.apply(this, args);
+  };
+
+  var origWriteln = Document.prototype.writeln;
+  Document.prototype.writeln = function () {
+    var args = Array.prototype.slice.call(arguments).map(replacePhones);
+    return origWriteln.apply(this, args);
+  };
+
+  var desc = Object.getOwnPropertyDescriptor(Element.prototype, "innerHTML");
+  if (desc && desc.set) {
+    Object.defineProperty(Element.prototype, "innerHTML", {
+      configurable: true,
+      get: desc.get,
+      set: function (val) {
+        if (typeof val === "string") val = replacePhones(val);
+        return desc.set.call(this, val);
+      }
+    });
+  }
+
+  function patchDom() {
+    var phone = getPhone();
+    var roots = [document.body];
+    document.querySelectorAll("iframe").forEach(function (ifr) {
+      try {
+        if (ifr.contentDocument && ifr.contentDocument.body) {
+          roots.push(ifr.contentDocument.body);
+        }
+      } catch (e) {}
+    });
+
+    roots.forEach(function (root) {
+      if (!root) return;
+      var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      var node;
+      while ((node = walker.nextNode())) {
+        if (node.nodeValue && /\+998[\s-]*99[\s-]*596[\s-]*61[\s-]*22/.test(node.nodeValue)) {
+          node.nodeValue = node.nodeValue.replace(/\+998[\s-]*99[\s-]*596[\s-]*61[\s-]*22/g, phone);
+        }
+      }
+    });
+  }
+
+  var origPrint = window.print;
+  window.print = function () {
+    patchDom();
+    return origPrint.apply(this, arguments);
+  };
+
+  window.addEventListener("beforeprint", patchDom, true);
+
+  var observer = new MutationObserver(patchDom);
+  if (document.documentElement) {
+    observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", patchDom);
+  } else {
+    patchDom();
+  }
+})();
 
   </script>
 </body>
