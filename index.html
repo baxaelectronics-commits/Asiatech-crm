@@ -32961,6 +32961,185 @@
     }
   }, true);
 })();
+(function () {
+  if (window.__asiatechPaymentReceiptSyncV3) return;
+  window.__asiatechPaymentReceiptSyncV3 = true;
+
+  var STORAGE_RECEIPT = "asiatech_receipt_tpl_v1";
+  var STORAGE_LOGIN = "asiatech_active_login_v1";
+  var DEFAULTS = {
+    brand: "ASIA TECH CRM",
+    branch: "Uzun tumani, Avtovokzal ro‘parasi",
+    phone: "+998777772268",
+    title: "SOTUV CHEKI NAMUNASI",
+    footer: "Xaridingiz uchun rahmat! QR kod orqali tekshiring.",
+    qrText: "https://radiodetall"
+  };
+
+  function getTpl() {
+    try {
+      var raw = localStorage.getItem(STORAGE_RECEIPT);
+      return Object.assign({}, DEFAULTS, raw ? JSON.parse(raw) : {});
+    } catch (e) {
+      return Object.assign({}, DEFAULTS);
+    }
+  }
+
+  function getSeller() {
+    var sel = document.querySelector("#at-r-seller, #at-rc-seller");
+    if (sel && sel.value) return sel.value.replace(/\s*\([^)]*\)\s*$/, "").trim();
+    try {
+      var lg = JSON.parse(localStorage.getItem(STORAGE_LOGIN) || "{}");
+      if (lg && lg.user) return lg.user;
+    } catch (e) {}
+    return "HIMOYDINOV B.";
+  }
+
+  function buildQrDataUrl(text) {
+    var c = document.createElement("canvas");
+    c.width = 180;
+    c.height = 180;
+    var ctx = c.getContext("2d");
+    var size = 21;
+    var cell = Math.floor(c.width / size);
+    var pad = Math.floor((c.width - cell * size) / 2);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, c.width, c.height);
+
+    var hash = 2166136261;
+    var str = String(text || "ASIATECH");
+    for (var i = 0; i < str.length; i++) {
+      hash ^= str.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+
+    function drawFinder(ox, oy) {
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(pad + ox * cell, pad + oy * cell, 7 * cell, 7 * cell);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(pad + (ox + 1) * cell, pad + (oy + 1) * cell, 5 * cell, 5 * cell);
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(pad + (ox + 2) * cell, pad + (oy + 2) * cell, 3 * cell, 3 * cell);
+    }
+
+    for (var r = 0; r < size; r++) {
+      for (var col = 0; col < size; col++) {
+        if ((r < 7 && col < 7) || (r < 7 && col >= size - 7) || (r >= size - 7 && col < 7)) continue;
+        var seed = (hash ^ (r * 73856093) ^ (col * 19349663) ^ (str.charCodeAt((r + col) % str.length) * 83492791)) >>> 0;
+        if (seed % 3 !== 0) {
+          ctx.fillStyle = "#000000";
+          ctx.fillRect(pad + col * cell, pad + r * cell, cell, cell);
+        }
+      }
+    }
+    drawFinder(0, 0);
+    drawFinder(size - 7, 0);
+    drawFinder(0, size - 7);
+    return c.toDataURL("image/png");
+  }
+
+  function applyToPaymentReceipts() {
+    var tpl = getTpl();
+    var seller = getSeller();
+    var qrUrl = buildQrDataUrl(tpl.qrText);
+
+    // 1. Sahifadagi barcha kirim/to'lov cheki konteynerlarini yangilash
+    var nodes = Array.from(document.querySelectorAll("div, section, article, table, dialog"));
+    nodes.forEach(function (el) {
+      if (!el || el.closest("#at-company-direct-modal")) return;
+      if (el.offsetHeight < 120 || el.offsetWidth < 160 || el.offsetWidth > 900) return;
+
+      var txt = el.innerText || "";
+      var isPaymentReceipt =
+        (txt.indexOf("TO‘LANGAN SUMMA") !== -1 || txt.indexOf("TOLANGAN SUMMA") !== -1 || txt.indexOf("Qabul qildi") !== -1 || txt.indexOf("Asosiy qarzi") !== -1) &&
+        txt.indexOf("Brend nomi") === -1;
+
+      if (!isPaymentReceipt) return;
+
+      // QR rasm/canvas yangilash
+      el.querySelectorAll("img, canvas").forEach(function (media) {
+        if (media.offsetWidth >= 60 && media.offsetHeight >= 60) {
+          if (media.tagName === "IMG") {
+            media.src = qrUrl;
+          } else {
+            var ctx = media.getContext("2d");
+            var img = new Image();
+            img.onload = function () {
+              ctx.clearRect(0, 0, media.width, media.height);
+              ctx.drawImage(img, 0, 0, media.width, media.height);
+            };
+            img.src = qrUrl;
+          }
+        }
+      });
+
+      // Matn tugunlarini yangilash (summa va mijoz raqamiga tegmasdan)
+      var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      var n;
+      while ((n = walker.nextNode())) {
+        var t = n.nodeValue;
+        if (!t || !t.trim()) continue;
+        var trim = t.trim();
+
+        if (/^ASIATECH(\s+CRM)?$/i.test(trim)) {
+          n.nodeValue = t.replace(trim, tpl.brand);
+        } else if (/Electronics\s*•\s*Savdo/i.test(trim) || /Uzun tumani\s*(ASIA TECH|Avtovokzal)/i.test(trim)) {
+          n.nodeValue = t.replace(trim, tpl.branch);
+        } else if (/^Tel:\s*\+998[\d\s-]+/i.test(trim)) {
+          n.nodeValue = "Tel: " + tpl.phone;
+        } else if (/Cheksi tekshirish|Xaridingiz uchun rahmat|To‘lovingiz uchun rahmat/i.test(trim)) {
+          n.nodeValue = tpl.footer;
+        } else if (/^HIMOYDINOV\s+BAHODIR$/i.test(trim)) {
+          n.nodeValue = seller;
+        }
+      }
+    });
+
+    // 2. Agar kirim cheki alohida iframe ichida bo'lsa
+    Array.from(document.querySelectorAll("iframe")).forEach(function (ifr) {
+      try {
+        var doc = ifr.contentDocument;
+        if (!doc || !doc.body) return;
+        var html = doc.body.innerHTML;
+        if (!/Qabul qildi|TO.LANGAN SUMMA|Asosiy qarzi/i.test(html)) return;
+
+        doc.querySelectorAll("img").forEach(function (im) {
+          if (im.offsetWidth >= 60 && im.offsetHeight >= 60) im.src = qrUrl;
+        });
+
+        doc.body.innerHTML = html
+          .replace(/Uzun tumani ASIA TECH/gi, tpl.branch)
+          .replace(/Tel:\s*\+998[\d\s-]+/gi, "Tel: " + tpl.phone)
+          .replace(/Cheksi tekshirish uchun QR kodni skanerlang/gi, tpl.footer)
+          .replace(/HIMOYDINOV BAHODIR/gi, seller);
+      } catch (e) {}
+    });
+  }
+
+  // "Namunani saqlash" bosilganda ham jonli kirim chekini darhol yangilash
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest && e.target.closest("button, a");
+    if (!btn) return;
+    var label = (btn.innerText || "").trim().toLowerCase();
+
+    if (btn.id === "at-r-save" || btn.id === "at-rc-save") {
+      setTimeout(applyToPaymentReceipts, 50);
+    } else if (/chek|chop etish|печать|qarz to|kirim/i.test(label)) {
+      setTimeout(applyToPaymentReceipts, 80);
+      setTimeout(applyToPaymentReceipts, 260);
+      setTimeout(applyToPaymentReceipts, 600);
+    }
+  }, true);
+
+  window.addEventListener("beforeprint", applyToPaymentReceipts);
+
+  var rawPrint = window.print.bind(window);
+  window.print = function () {
+    applyToPaymentReceipts();
+    setTimeout(rawPrint, 60);
+  };
+})();
 
   </script>
 </body>
