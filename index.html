@@ -34382,6 +34382,196 @@
 
   setTimeout(recalcAll, 180);
 })();
+(function () {
+  if (window.__asiatechManualDiscountV23) return;
+  window.__asiatechManualDiscountV23 = true;
+
+  var KEY = "asiatech_disc_v23";
+  var map = {};
+  try {
+    map = JSON.parse(localStorage.getItem(KEY) || "{}") || {};
+  } catch (e) {
+    map = {};
+  }
+
+  function num(v) {
+    var n = parseFloat(String(v || "0").replace(/[^\d.-]/g, ""));
+    return isFinite(n) ? n : 0;
+  }
+
+  function fmt(n) {
+    return Math.max(0, Math.round(n || 0)).toLocaleString("ru-RU") + " so‘m";
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(map));
+    } catch (e) {}
+  }
+
+  function findOrderModal() {
+    var all = document.querySelectorAll("div,section,dialog");
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (el.offsetWidth > 500 && (el.textContent || "").indexOf("Xaridor buyurtmasi") !== -1) {
+        return el;
+      }
+    }
+    return null;
+  }
+
+  function find680Leaf(row) {
+    var leaves = row.querySelectorAll("td,div,span,b,strong");
+    for (var i = leaves.length - 1; i >= 0; i--) {
+      var el = leaves[i];
+      if (el.children.length > 0) continue;
+      if (el.closest && el.closest(".at-v23-box")) continue;
+      var txt = (el.textContent || "").replace(/\s+/g, " ").trim();
+      if (/680[\s.]?000\s*so/i.test(txt)) return el;
+    }
+    return null;
+  }
+
+  function mountEditor(target, rowKey) {
+    var host = target.tagName === "TD" ? target : target.parentElement;
+    if (!host) return null;
+    if (host.dataset.atV23Mounted === "1") return host.querySelector(".at-v23-box");
+
+    host.dataset.atV23Mounted = "1";
+    host.innerHTML = "";
+
+    if (!map[rowKey]) map[rowKey] = { mode: "sum", val: 0 };
+
+    var box = document.createElement("div");
+    box.className = "at-v23-box";
+    box.style.cssText =
+      "display:inline-flex;align-items:center;gap:4px;background:#fff;border:1px solid #2563eb;border-radius:6px;padding:2px 5px;";
+
+    var inp = document.createElement("input");
+    inp.type = "number";
+    inp.min = "0";
+    inp.step = "100";
+    inp.value = String(num(map[rowKey].val));
+    inp.style.cssText =
+      "width:76px;border:0;outline:none;font-size:12px;font-weight:700;color:#0f172a;text-align:right;background:transparent;";
+
+    var sel = document.createElement("select");
+    sel.style.cssText =
+      "border:0;outline:none;font-size:11px;font-weight:700;color:#1e293b;background:#eff6ff;border-radius:4px;padding:2px 4px;cursor:pointer;";
+    sel.innerHTML = "<option value='sum'>so‘m</option><option value='pct'>%</option>";
+    sel.value = map[rowKey].mode === "pct" ? "pct" : "sum";
+
+    var out = document.createElement("span");
+    out.className = "at-v23-out";
+    out.style.cssText = "font-size:11px;color:#334155;white-space:nowrap;";
+
+    function update() {
+      var v = Math.max(0, num(inp.value));
+      if (sel.value === "pct" && v > 100) v = 100;
+      map[rowKey] = { mode: sel.value, val: v };
+      save();
+      runSync();
+    }
+
+    inp.addEventListener("input", update);
+    inp.addEventListener("change", update);
+    sel.addEventListener("change", update);
+
+    box.appendChild(inp);
+    box.appendChild(sel);
+    box.appendChild(out);
+    host.appendChild(box);
+    return box;
+  }
+
+  function runSync() {
+    var modal = findOrderModal();
+    if (!modal) return;
+
+    var orderMatch = (modal.textContent || "").match(/Xaridor buyurtmasi\s*№?\s*(\d+)/i);
+    var orderNo = orderMatch ? orderMatch[1] : "570";
+
+    var rows = Array.from(modal.querySelectorAll("tbody tr, tr")).filter(function (tr) {
+      return tr.querySelectorAll("input[type='number']").length >= 2;
+    });
+
+    var subtotal = 0;
+    var discSum = 0;
+
+    rows.forEach(function (tr, idx) {
+      var nums = tr.querySelectorAll("input[type='number']");
+      var qty = Math.max(1, num(nums[0].value));
+      var price = Math.max(0, num(nums[1].value));
+      var base = qty * price;
+
+      var key = orderNo + "_" + (idx + 1);
+      var leaf = find680Leaf(tr);
+      var box = tr.querySelector(".at-v23-box");
+
+      if (leaf && !box) {
+        box = mountEditor(leaf, key);
+      } else if (!box && tr.children.length >= 6) {
+        var fallbackTd = tr.children[tr.children.length - 3];
+        if (fallbackTd && !fallbackTd.querySelector("input[type='number']")) {
+          box = mountEditor(fallbackTd, key);
+        }
+      }
+
+      var cfg = map[key] || { mode: "sum", val: 0 };
+      var amt =
+        cfg.mode === "pct"
+          ? Math.min(base, (base * Math.min(100, num(cfg.val))) / 100)
+          : Math.min(base, num(cfg.val));
+
+      if (box) {
+        var inp = box.querySelector("input");
+        var sel = box.querySelector("select");
+        var out = box.querySelector(".at-v23-out");
+        if (inp && document.activeElement !== inp && num(inp.value) !== num(cfg.val)) {
+          inp.value = String(num(cfg.val));
+        }
+        if (sel && sel.value !== cfg.mode) sel.value = cfg.mode;
+        if (out) {
+          out.textContent = amt > 0 ? "-" + fmt(amt) : "0 so‘m";
+          out.style.color = amt > 0 ? "#b91c1c" : "#334155";
+        }
+      }
+
+      subtotal += base;
+      discSum += amt;
+
+      var sumTd = tr.children[tr.children.length - 2];
+      if (sumTd && !sumTd.querySelector("input")) {
+        sumTd.textContent = fmt(Math.max(0, base - amt));
+      }
+    });
+
+    var total = Math.max(0, subtotal - discSum);
+    var labels = modal.querySelectorAll("div,span,b,strong");
+    for (var i = 0; i < labels.length; i++) {
+      var el = labels[i];
+      if (el.children.length > 0) continue;
+      var t = (el.textContent || "").trim();
+      if (/^Oraliq jami:/i.test(t)) el.textContent = "Oraliq jami: " + fmt(subtotal);
+      if (/^Umumiy summa:/i.test(t)) el.textContent = "Umumiy summa: " + fmt(total);
+      if (/^Skidkalar:/i.test(t) && t.indexOf("|") === -1) el.textContent = "Skidkalar: " + fmt(discSum);
+    }
+  }
+
+  // Avvalgi 680000 ni saqlab turgan localStorage kalitlarini faqat ko'rinish uchun emas, qayta yozishga qarshi tekshiramiz
+  document.addEventListener("input", function (e) {
+    if (e.target && e.target.closest && e.target.closest(".at-v23-box")) return;
+    setTimeout(runSync, 90);
+  }, true);
+
+  document.addEventListener("click", function (e) {
+    if (e.target && e.target.closest && e.target.closest(".at-v23-box")) return;
+    setTimeout(runSync, 120);
+  }, true);
+
+  setInterval(runSync, 900);
+  setTimeout(runSync, 150);
+})();
 
   </script>
 </body>
