@@ -34779,6 +34779,126 @@
   setTimeout(syncRows, 150);
   setInterval(syncRows, 1200);
 })();
+(function () {
+  if (window.__asiatechForceHide680V26) return;
+  window.__asiatechForceHide680V26 = true;
+
+  var st = document.createElement("style");
+  st.id = "at-v26-style";
+  st.textContent =
+    ".at-v26-hide{display:none!important;visibility:hidden!important;width:0!important;min-width:0!important;padding:0!important;margin:0!important;overflow:hidden!important;}";
+  document.head.appendChild(st);
+
+  function num(v) {
+    var n = parseFloat(String(v || "0").replace(/[^\d.-]/g, ""));
+    return isFinite(n) ? n : 0;
+  }
+
+  function fmt(n) {
+    return Math.max(0, Math.round(n || 0)).toLocaleString("ru-RU") + " so‘m";
+  }
+
+  function getModal() {
+    var list = document.querySelectorAll("div,section,dialog");
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      if (el.offsetWidth > 500 && (el.textContent || "").indexOf("Xaridor buyurtmasi") !== -1) {
+        return el;
+      }
+    }
+    return null;
+  }
+
+  function hideByHeaderAndText() {
+    var modal = getModal();
+    if (!modal) return;
+
+    // 1. "Alohida skidka" sarlavhasi va uning vertikal chizig'idagi kataklarni yashirish
+    var all = Array.from(modal.querySelectorAll("*"));
+    var discRect = null;
+
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (el.id === "at-v26-style" || el.children.length > 0) continue;
+      var txt = (el.textContent || "").replace(/\s+/g, " ").trim();
+
+      if (/^alohida skidka$/i.test(txt)) {
+        discRect = el.getBoundingClientRect();
+        var host = el.closest("th,td,[role='columnheader']") || el;
+        host.classList.add("at-v26-hide");
+      }
+
+      if (/^680[\s.,]?000\s*so['’`]?m$/i.test(txt)) {
+        var box = el.closest("td,[role='cell']") || el;
+        box.classList.add("at-v26-hide");
+      }
+    }
+
+    if (discRect && discRect.width > 0) {
+      var cx = discRect.left + discRect.width / 2;
+      for (var j = 0; j < all.length; j++) {
+        var node = all[j];
+        if (node === modal || node.contains(modal) || node.id === "at-v26-style") continue;
+        var r = node.getBoundingClientRect();
+        if (r.height > 18 && r.height < 120 && r.width < 260 && r.top >= discRect.bottom - 5) {
+          if (r.left <= cx && r.right >= cx) {
+            node.classList.add("at-v26-hide");
+          }
+        }
+      }
+    }
+
+    // 2. Qator summasi va jami summalarni qayta hisoblash
+    var rows = Array.from(modal.querySelectorAll("tr,[role='row'],div")).filter(function (tr) {
+      var nums = tr.querySelectorAll("input[type='number']");
+      return nums.length >= 2 && tr.offsetHeight >= 36 && tr.offsetHeight <= 140;
+    });
+
+    var subtotal = 0;
+    rows.forEach(function (tr) {
+      var nums = tr.querySelectorAll("input[type='number']");
+      var qty = Math.max(1, num(nums[0].value));
+      var price = Math.max(0, num(nums[1].value));
+      var sum = qty * price;
+      subtotal += sum;
+
+      var cells = Array.from(tr.children || []).filter(function (c) {
+        return !c.classList.contains("at-v26-hide");
+      });
+      var sumCell = null;
+      for (var k = cells.length - 1; k >= 0; k--) {
+        if (!cells[k].querySelector("input") && !cells[k].querySelector("button")) {
+          sumCell = cells[k];
+          break;
+        }
+      }
+      if (sumCell) {
+        sumCell.textContent = fmt(sum);
+        sumCell.style.color = "#0f172a";
+      }
+    });
+
+    for (var m = 0; m < all.length; m++) {
+      var lbl = all[m];
+      if (lbl.children.length > 0) continue;
+      var t = (lbl.textContent || "").trim();
+      if (/^Oraliq jami:/i.test(t)) lbl.textContent = "Oraliq jami: " + fmt(subtotal);
+      if (/^Umumiy summa:/i.test(t)) lbl.textContent = "Umumiy summa: " + fmt(subtotal);
+      if (/^Skidkalar:/i.test(t) && t.indexOf("|") === -1) lbl.textContent = "Skidkalar: 0 so‘m";
+    }
+  }
+
+  var timer = null;
+  function schedule() {
+    clearTimeout(timer);
+    timer = setTimeout(hideByHeaderAndText, 60);
+  }
+
+  document.addEventListener("input", schedule, true);
+  document.addEventListener("click", schedule, true);
+  setTimeout(hideByHeaderAndText, 100);
+  setInterval(hideByHeaderAndText, 800);
+})();
 
   </script>
 </body>
