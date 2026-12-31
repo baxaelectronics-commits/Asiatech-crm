@@ -35403,6 +35403,369 @@
   document.addEventListener("click", scheduleClean, true);
   setTimeout(fastCleanSales, 200);
 })();
+(function () {
+  if (window.__asiatechSalesCleanV11) return;
+  window.__asiatechSalesCleanV11 = true;
+
+  var STORAGE_ORDERS = "asiatech_sales_orders_v11";
+  var STORAGE_PRODUCTS = "asiatech_sales_products_v11";
+  var STORAGE_CLIENTS = "asiatech_sales_clients_v11";
+  var CONTACT_PHONE = "+998777772268";
+  var MODAL_ID = "at-sales-v11-modal";
+  var STYLE_ID = "at-sales-v11-style";
+
+  var DEFAULT_PRODUCTS = [
+    { code: "82867", name: "HDD 500GB", price: 210000 },
+    { code: "45439", name: "DVR 104", price: 450000 },
+    { code: "84651", name: "64GB SanDisk flashka", price: 120000 },
+    { code: "48015", name: "IRF3205 ORGINAL", price: 6500 },
+    { code: "32032", name: "50J22 TRANSIZTOR ORG", price: 15000 }
+  ];
+
+  var DEFAULT_CLIENTS = [
+    { name: "Sohib aka kamera", phone: "+998777772268" },
+    { name: "ADHAMJON", phone: "+998972932292" },
+    { name: "SHERZOD AKA", phone: "+998884424545" },
+    { name: "OYBEK AKA FARGONA", phone: "+998913260371" },
+    { name: "BAFrame USTA", phone: "+998901234567" }
+  ];
+
+  function readJson(key, fallback) {
+    try {
+      var raw = localStorage.getItem(key);
+      if (!raw) return fallback;
+      var parsed = JSON.parse(raw);
+      return parsed !== null && parsed !== undefined ? parsed : fallback;
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  function writeJson(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (e) {}
+  }
+
+  function toNum(v) {
+    var n = parseFloat(String(v || "0").replace(/[^\d.-]/g, ""));
+    return isFinite(n) ? n : 0;
+  }
+
+  function fmtMoney(n) {
+    return Math.round(n || 0).toLocaleString("ru-RU") + " so‘m";
+  }
+
+  function escHtml(s) {
+    return String(s || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function harvestCatalogFromPage() {
+    var clients = readJson(STORAGE_CLIENTS, DEFAULT_CLIENTS.slice());
+    var products = readJson(STORAGE_PRODUCTS, DEFAULT_PRODUCTS.slice());
+    var seenC = new Set(clients.map(function (c) { return c.name.toLowerCase(); }));
+    var seenP = new Set(products.map(function (p) { return p.name.toLowerCase(); }));
+
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (!k || k === STORAGE_ORDERS || k === STORAGE_PRODUCTS || k === STORAGE_CLIENTS) continue;
+      try {
+        var arr = JSON.parse(localStorage.getItem(k) || "null");
+        if (!Array.isArray(arr)) continue;
+        arr.forEach(function (row) {
+          if (!row || typeof row !== "object") return;
+          var cname = String(row.customer || row.client || row.mijoz || row.name || "").trim();
+          if (cname && cname.length > 1 && !seenC.has(cname.toLowerCase()) && !/buyurtma/i.test(cname)) {
+            seenC.add(cname.toLowerCase());
+            clients.push({ name: cname, phone: String(row.phone || row.tel || CONTACT_PHONE) });
+          }
+          var pname = String(row.product || row.tovar || row.title || "").trim();
+          var price = toNum(row.price || row.narx);
+          if (pname && price > 0 && !seenP.has(pname.toLowerCase())) {
+            seenP.add(pname.toLowerCase());
+            products.push({ code: String(row.code || ""), name: pname, price: price });
+          }
+        });
+      } catch (e) {}
+    }
+
+    writeJson(STORAGE_CLIENTS, clients);
+    writeJson(STORAGE_PRODUCTS, products);
+    return { clients: clients, products: products };
+  }
+
+  function injectStyle() {
+    if (document.getElementById(STYLE_ID)) return;
+    var st = document.createElement("style");
+    st.id = STYLE_ID;
+    st.textContent =
+      "#" + MODAL_ID + " { position: fixed; inset: 0; background: rgba(15,23,42,0.58); z-index: 99999; display: none; align-items: center; justify-content: center; padding: 14px; font-family: 'Segoe UI', Arial, sans-serif; }" +
+      "#" + MODAL_ID + ".open { display: flex; }" +
+      "#" + MODAL_ID + " .card { width: 100%; max-width: 980px; max-height: 92vh; overflow: auto; background: #fff; border-radius: 12px; box-shadow: 0 20px 50px rgba(0,0,0,0.35); color: #0f172a; }" +
+      "#" + MODAL_ID + " .head { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; background: #0f294a; color: #fff; position: sticky; top: 0; z-index: 2; }" +
+      "#" + MODAL_ID + " .head h3 { margin: 0; font-size: 16px; }" +
+      "#" + MODAL_ID + " .body { padding: 16px 18px; }" +
+      "#" + MODAL_ID + " .grid { display: grid; grid-template-columns: repeat(3, minmax(180px, 1fr)); gap: 10px; margin-bottom: 14px; }" +
+      "#" + MODAL_ID + " label { display: block; font-size: 12px; color: #475569; margin-bottom: 4px; font-weight: 600; }" +
+      "#" + MODAL_ID + " input, #" + MODAL_ID + " select { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 13px; }" +
+      "#" + MODAL_ID + " table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }" +
+      "#" + MODAL_ID + " th, #" + MODAL_ID + " td { border: 1px solid #e2e8f0; padding: 7px 8px; text-align: left; }" +
+      "#" + MODAL_ID + " th { background: #f8fafc; }" +
+      "#" + MODAL_ID + " .foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid #e2e8f0; }" +
+      "#" + MODAL_ID + " .btn { border: 0; border-radius: 7px; padding: 8px 14px; font-weight: 600; cursor: pointer; font-size: 13px; }" +
+      "#" + MODAL_ID + " .btn-green { background: #16a34a; color: #fff; }" +
+      "#" + MODAL_ID + " .btn-blue { background: #2563eb; color: #fff; }" +
+      "#" + MODAL_ID + " .btn-red { background: #dc2626; color: #fff; }" +
+      "#" + MODAL_ID + " .btn-gray { background: #e2e8f0; color: #0f172a; }" +
+      "@media (max-width: 720px) { #" + MODAL_ID + " .grid { grid-template-columns: 1fr; } }";
+    document.head.appendChild(st);
+  }
+
+  function ensureModal() {
+    injectStyle();
+    var el = document.getElementById(MODAL_ID);
+    if (el) return el;
+
+    el = document.createElement("div");
+    el.id = MODAL_ID;
+    el.innerHTML =
+      "<div class='card'>" +
+        "<div class='head'>" +
+          "<div><h3>Yangi sotuv (Asiatech CRM v11)</h3><small style='opacity:.85'>Aloqa: " + CONTACT_PHONE + "</small></div>" +
+          "<div style='display:flex;gap:8px;'>" +
+            "<button type='button' class='btn btn-blue' id='at-v11-print'>Chek / PDF</button>" +
+            "<button type='button' class='btn btn-gray' id='at-v11-close'>Yopish</button>" +
+          "</div>" +
+        "</div>" +
+        "<div class='body'>" +
+          "<div class='grid'>" +
+            "<div>" +
+              "<label>Kontragent (ism qidiruvi)</label>" +
+              "<input type='text' id='at-v11-client' list='at-v11-client-list' placeholder='Ism yoki telefon...'>" +
+              "<datalist id='at-v11-client-list'></datalist>" +
+            "</div>" +
+            "<div>" +
+              "<label>Telefon</label>" +
+              "<input type='text' id='at-v11-phone' value='" + CONTACT_PHONE + "'>" +
+            "</div>" +
+            "<div>" +
+              "<label>To‘langan summa (so‘m)</label>" +
+              "<input type='number' id='at-v11-paid' min='0' step='1000' value='0'>" +
+            "</div>" +
+          "</div>" +
+          "<div style='display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;'>" +
+            "<strong>Pozitsiyalar</strong>" +
+            "<button type='button' class='btn btn-blue' id='at-v11-add-row'>+ Pozitsiya qo‘shish</button>" +
+          "</div>" +
+          "<table><thead><tr><th style='width:42px'>№</th><th>Mahsulot</th><th style='width:95px'>Miqdor</th><th style='width:135px'>Narx</th><th style='width:135px'>Summa</th><th style='width:60px'>O‘ch.</th></tr></thead><tbody id='at-v11-rows'></tbody></table>" +
+          "<div class='foot'>" +
+            "<div id='at-v11-totals' style='font-size:14px;font-weight:700;'>Jami: 0 so‘m | Qoldiq: 0 so‘m</div>" +
+            "<div style='display:flex;gap:8px;'>" +
+              "<button type='button' class='btn btn-green' id='at-v11-save'>Saqlash va Savatga yozish</button>" +
+            "</div>" +
+          "</div>" +
+        "</div>" +
+      "</div>";
+
+    document.body.appendChild(el);
+    bindModalEvents(el);
+    return el;
+  }
+
+  function addRow(products, preset) {
+    var tbody = document.getElementById("at-v11-rows");
+    if (!tbody) return;
+    var idx = tbody.children.length + 1;
+    var p = preset || { name: "", qty: 1, price: 0 };
+
+    var opts = "<option value=''>-- Mahsulot tanlang --</option>" +
+      products.map(function (item) {
+        var sel = item.name === p.name ? " selected" : "";
+        return "<option value='" + escHtml(item.name) + "' data-price='" + item.price + "'" + sel + ">" +
+          escHtml((item.code ? item.code + " — " : "") + item.name + " (" + fmtMoney(item.price) + ")") +
+        "</option>";
+      }).join("");
+
+    var tr = document.createElement("tr");
+    tr.innerHTML =
+      "<td>" + idx + "</td>" +
+      "<td><select class='at-r-prod'>" + opts + "</select></td>" +
+      "<td><input type='number' class='at-r-qty' min='1' value='" + (p.qty || 1) + "'></td>" +
+      "<td><input type='number' class='at-r-price' min='0' step='500' value='" + (p.price || 0) + "'></td>" +
+      "<td class='at-r-sum'>" + fmtMoney((p.qty || 1) * (p.price || 0)) + "</td>" +
+      "<td><button type='button' class='btn btn-red at-r-del'>X</button></td>";
+
+    tbody.appendChild(tr);
+    recalcTotals();
+  }
+
+  function recalcTotals() {
+    var tbody = document.getElementById("at-v11-rows");
+    if (!tbody) return 0;
+    var total = 0;
+    Array.from(tbody.children).forEach(function (tr, i) {
+      tr.children[0].textContent = String(i + 1);
+      var qty = Math.max(1, toNum(tr.querySelector(".at-r-qty").value));
+      var price = Math.max(0, toNum(tr.querySelector(".at-r-price").value));
+      var sum = qty * price;
+      total += sum;
+      tr.querySelector(".at-r-sum").textContent = fmtMoney(sum);
+    });
+    var paid = Math.max(0, toNum((document.getElementById("at-v11-paid") || {}).value));
+    var rem = Math.max(0, total - paid);
+    var out = document.getElementById("at-v11-totals");
+    if (out) out.textContent = "Jami: " + fmtMoney(total) + " | To‘langan: " + fmtMoney(paid) + " | Qoldiq: " + fmtMoney(rem);
+    return total;
+  }
+
+  function bindModalEvents(modal) {
+    modal.querySelector("#at-v11-close").addEventListener("click", function () {
+      modal.classList.remove("open");
+    });
+
+    modal.querySelector("#at-v11-add-row").addEventListener("click", function () {
+      var cat = harvestCatalogFromPage();
+      addRow(cat.products);
+    });
+
+    modal.querySelector("#at-v11-paid").addEventListener("input", recalcTotals);
+
+    modal.querySelector("#at-v11-rows").addEventListener("change", function (e) {
+      var sel = e.target.closest(".at-r-prod");
+      if (sel) {
+        var opt = sel.options[sel.selectedIndex];
+        var price = opt ? toNum(opt.getAttribute("data-price")) : 0;
+        var tr = sel.closest("tr");
+        if (tr && price > 0) {
+          tr.querySelector(".at-r-price").value = String(price);
+        }
+      }
+      recalcTotals();
+    });
+
+    modal.querySelector("#at-v11-rows").addEventListener("input", recalcTotals);
+
+    modal.querySelector("#at-v11-rows").addEventListener("click", function (e) {
+      var del = e.target.closest(".at-r-del");
+      if (!del) return;
+      var tr = del.closest("tr");
+      if (tr) tr.remove();
+      recalcTotals();
+    });
+
+    modal.querySelector("#at-v11-client").addEventListener("change", function (e) {
+      var val = (e.target.value || "").trim().toLowerCase();
+      var cat = harvestCatalogFromPage();
+      var match = cat.clients.find(function (c) { return c.name.toLowerCase() === val; });
+      if (match && match.phone) {
+        document.getElementById("at-v11-phone").value = match.phone;
+      }
+    });
+
+    modal.querySelector("#at-v11-save").addEventListener("click", function () {
+      var client = (document.getElementById("at-v11-client").value || "").trim() || "Yangi xaridor";
+      var phone = (document.getElementById("at-v11-phone").value || "").trim() || CONTACT_PHONE;
+      var paid = Math.max(0, toNum(document.getElementById("at-v11-paid").value));
+      var items = [];
+
+      Array.from(document.querySelectorAll("#at-v11-rows tr")).forEach(function (tr) {
+        var prod = tr.querySelector(".at-r-prod").value;
+        var qty = Math.max(1, toNum(tr.querySelector(".at-r-qty").value));
+        var price = Math.max(0, toNum(tr.querySelector(".at-r-price").value));
+        if (prod) {
+          items.push({ product: prod, qty: qty, price: price, total: qty * price });
+        }
+      });
+
+      if (!items.length) {
+        alert("Kamida bitta mahsulot tanlang.");
+        return;
+      }
+
+      var total = items.reduce(function (a, b) { return a + b.total; }, 0);
+      var orders = readJson(STORAGE_ORDERS, []);
+      orders.unshift({
+        id: "ORD-" + Date.now(),
+        date: new Date().toLocaleString("uz-UZ"),
+        customer: client,
+        phone: phone,
+        items: items,
+        total: total,
+        paid: paid,
+        debt: Math.max(0, total - paid)
+      });
+      writeJson(STORAGE_ORDERS, orders);
+
+      // Savat PDF hisoboti uchun mavjud render funksiyani chaqirish
+      if (typeof window.AT_RENDER_SAVAT_PDF === "function") {
+        window.AT_RENDER_SAVAT_PDF();
+      }
+
+      modal.classList.remove("open");
+      alert("Buyurtma saqlandi va Savat hisobotiga qo‘shildi.");
+    });
+
+    modal.querySelector("#at-v11-print").addEventListener("click", function () {
+      var client = (document.getElementById("at-v11-client").value || "").trim() || "Yangi xaridor";
+      var total = recalcTotals();
+      var paid = Math.max(0, toNum(document.getElementById("at-v11-paid").value));
+      var rowsHtml = Array.from(document.querySelectorAll("#at-v11-rows tr")).map(function (tr, i) {
+        var prod = tr.querySelector(".at-r-prod").value;
+        if (!prod) return "";
+        var qty = tr.querySelector(".at-r-qty").value;
+        var price = toNum(tr.querySelector(".at-r-price").value);
+        return "<tr><td>" + (i + 1) + "</td><td>" + escHtml(prod) + "</td><td>" + qty + "</td><td>" + fmtMoney(price) + "</td><td>" + fmtMoney(qty * price) + "</td></tr>";
+      }).filter(Boolean).join("");
+
+      var w = window.open("", "_blank", "width=780,height=640");
+      if (!w) return window.print();
+      w.document.write(
+        "<html><head><title>Sotuv cheki</title><style>body{font-family:Arial,sans-serif;padding:20px;}table{width:100%;border-collapse:collapse;}th,td{border:1px solid #cbd5e1;padding:6px;text-align:left;}</style></head><body>" +
+        "<h2>ASIA TECH — Sotuv buyurtmasi</h2><p>Mijoz: <b>" + escHtml(client) + "</b> | Tel: " + CONTACT_PHONE + "</p>" +
+        "<table><thead><tr><th>№</th><th>Mahsulot</th><th>Miqdor</th><th>Narx</th><th>Jami</th></tr></thead><tbody>" + rowsHtml + "</tbody></table>" +
+        "<p><b>Jami: " + fmtMoney(total) + "</b> | To‘langan: " + fmtMoney(paid) + " | Qoldiq: " + fmtMoney(Math.max(0, total - paid)) + "</p>" +
+        "<script>window.onload=function(){window.print();}<\/script></body></html>"
+      );
+      w.document.close();
+    });
+  }
+
+  function openSalesModal() {
+    var cat = harvestCatalogFromPage();
+    var modal = ensureModal();
+    var dl = document.getElementById("at-v11-client-list");
+    if (dl) {
+      dl.innerHTML = cat.clients.map(function (c) {
+        return "<option value='" + escHtml(c.name) + "'>";
+      }).join("");
+    }
+    var tbody = document.getElementById("at-v11-rows");
+    tbody.innerHTML = "";
+    document.getElementById("at-v11-client").value = "";
+    document.getElementById("at-v11-phone").value = CONTACT_PHONE;
+    document.getElementById("at-v11-paid").value = "0";
+    addRow(cat.products);
+    modal.classList.add("open");
+  }
+
+  // Yuqori menyudagi "Sotuvlar" yoki "+ Buyurtma qo'shish" bosilganda qotmasdan ochish
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest && e.target.closest("button, a");
+    if (!btn) return;
+    var txt = (btn.innerText || "").trim().toLowerCase();
+    if (txt === "+ buyurtma qo‘shish" || txt === "+ buyurtma qo'shish") {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      openSalesModal();
+    }
+  }, true);
+
+  window.AT_OPEN_SALES_V11 = openSalesModal;
+})();
 
   </script>
 </body>
