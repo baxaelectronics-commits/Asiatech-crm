@@ -35766,6 +35766,158 @@
 
   window.AT_OPEN_SALES_V11 = openSalesModal;
 })();
+(function () {
+  if (window.__asiatechPhoneNameUnfreezeV13) return;
+  window.__asiatechPhoneNameUnfreezeV13 = true;
+
+  var CACHE_KEY = "asiatech_client_fast_index_v13";
+  var indexCache = null;
+  var lastIndexAt = 0;
+  var debounceTimer = null;
+
+  function digitsOnly(s) {
+    return String(s || "").replace(/\D/g, "");
+  }
+
+  function buildIndexOnce() {
+    var now = Date.now();
+    if (indexCache && now - lastIndexAt < 15000) return indexCache;
+
+    var list = [];
+    var seen = {};
+
+    function pushClient(name, phone, debt) {
+      var nm = String(name || "").trim();
+      var ph = String(phone || "").trim();
+      var dig = digitsOnly(ph);
+      if (!nm && !dig) return;
+      var key = (nm.toLowerCase() + "|" + dig);
+      if (seen[key]) return;
+      seen[key] = true;
+      list.push({ name: nm, phone: ph, digits: dig, debt: String(debt || "0 so‘m") });
+    }
+
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (!k || k === CACHE_KEY || /receipt|style|theme|qr/i.test(k)) continue;
+      try {
+        var raw = localStorage.getItem(k);
+        if (!raw || raw.length > 250000) continue;
+        var parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) continue;
+        for (var j = 0; j < parsed.length && j < 2000; j++) {
+          var r = parsed[j];
+          if (!r || typeof r !== "object") continue;
+          var nm = r.name || r.customer || r.client || r.mijoz || r.kontragent;
+          var ph = r.phone || r.tel || r.telefon || "";
+          if (nm || ph) pushClient(nm, ph, r.debt || r.qarz || "0 so‘m");
+        }
+      } catch (e) {}
+    }
+
+    indexCache = list;
+    lastIndexAt = now;
+    try {
+      localStorage.setItem(CACHE_KEY, JSON.stringify(list.slice(0, 500)));
+    } catch (e) {}
+    return list;
+  }
+
+  function isTargetField(el) {
+    if (!el || el.tagName !== "INPUT") return false;
+    var ph = (el.placeholder || "").toLowerCase();
+    var val = el.value || "";
+    return ph.indexOf("mijoz ismini") !== -1 || ph.indexOf("tel") !== -1 || /^\+?\d{5,}$/.test(val.trim());
+  }
+
+  function renderQuickBox(input, matches) {
+    var boxId = "at-fast-client-box-v13";
+    var box = document.getElementById(boxId);
+    if (!matches.length) {
+      if (box) box.style.display = "none";
+      return;
+    }
+
+    if (!box) {
+      box = document.createElement("div");
+      box.id = boxId;
+      box.style.cssText =
+        "position:fixed;z-index:100000;background:#fff;border:1px solid #2563eb;border-radius:8px;" +
+        "box-shadow:0 12px 28px rgba(15,23,42,0.22);max-height:240px;overflow:auto;font-family:Arial,sans-serif;font-size:13px;";
+      document.body.appendChild(box);
+    }
+
+    var rect = input.getBoundingClientRect();
+    box.style.left = Math.max(8, rect.left) + "px";
+    box.style.top = (rect.bottom + 4) + "px";
+    box.style.width = Math.max(260, rect.width) + "px";
+    box.style.display = "block";
+
+    box.innerHTML = matches.slice(0, 20).map(function (m, idx) {
+      return (
+        "<div data-idx='" + idx + "' style='padding:8px 10px;border-bottom:1px solid #f1f5f9;cursor:pointer;display:flex;justify-content:space-between;gap:8px;'>" +
+          "<span><b>" + (m.name || "Mijoz") + "</b><br><small style='color:#475569'>" + (m.phone || "") + "</small></span>" +
+          "<span style='color:#b91c1c;font-weight:600;white-space:nowrap'>" + m.debt + "</span>" +
+        "</div>"
+      );
+    }).join("");
+
+    box.__matches = matches.slice(0, 20);
+  }
+
+  function runDebouncedSearch(input) {
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(function () {
+      var q = (input.value || "").trim();
+      var qLow = q.toLowerCase();
+      var qDig = digitsOnly(q);
+      if (q.length < 2 && qDig.length < 3) {
+        var existing = document.getElementById("at-fast-client-box-v13");
+        if (existing) existing.style.display = "none";
+        return;
+      }
+
+      var index = buildIndexOnce();
+      var matches = [];
+      for (var i = 0; i < index.length; i++) {
+        var item = index[i];
+        var okName = qLow && item.name.toLowerCase().indexOf(qLow) !== -1;
+        var okPhone = qDig.length >= 3 && item.digits.indexOf(qDig) !== -1;
+        if (okName || okPhone) matches.push(item);
+        if (matches.length >= 20) break;
+      }
+      renderQuickBox(input, matches);
+    }, 220);
+  }
+
+  document.addEventListener("input", function (e) {
+    if (!isTargetField(e.target)) return;
+    runDebouncedSearch(e.target);
+  }, false);
+
+  document.addEventListener("click", function (e) {
+    var box = document.getElementById("at-fast-client-box-v13");
+    if (!box) return;
+
+    var row = e.target.closest && e.target.closest("[data-idx]");
+    if (row && box.contains(row) && box.__matches) {
+      var picked = box.__matches[Number(row.getAttribute("data-idx"))];
+      if (picked) {
+        var modal = document.querySelector("div[style*='fixed']") || document;
+        var nameInp = modal.querySelector("input[placeholder*='Mijoz ismini']");
+        var phoneInp = modal.querySelector("input[value*='+998'], input[placeholder*='Tel']");
+        if (nameInp) nameInp.value = picked.name;
+        if (phoneInp && picked.phone) phoneInp.value = picked.phone;
+      }
+      box.style.display = "none";
+      return;
+    }
+
+    if (!box.contains(e.target) && !isTargetField(e.target)) {
+      box.style.display = "none";
+    }
+  }, true);
+})();
 
   </script>
 </body>
