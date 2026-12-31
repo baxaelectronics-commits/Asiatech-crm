@@ -33914,6 +33914,40 @@
 
   window.AT_RENDER_SAVAT_REPORT = renderSavatReport;
 })();
+(function () {
+  if (window.__asiatechOnlyHideDebtModalV19) return;
+  window.__asiatechOnlyHideDebtModalV19 = true;
+
+  var st = document.createElement("style");
+  st.textContent = ".at-only-debt-modal-off{display:none!important;pointer-events:none!important;}";
+  document.head.appendChild(st);
+
+  function hideOnlyDebtModal() {
+    var els = document.querySelectorAll("div,section,dialog");
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (el.id === "ms-top-bar" || el.classList.contains("at-only-debt-modal-off")) continue;
+      var t = el.textContent || "";
+      if (
+        t.indexOf("Kirim qilish") !== -1 &&
+        t.indexOf("Asosiy qarzi") !== -1 &&
+        t.indexOf("Qolgan qarzi") !== -1 &&
+        t.indexOf("Xaridor buyurtmasi") === -1
+      ) {
+        el.classList.add("at-only-debt-modal-off");
+        var p = el.parentElement;
+        if (p && p !== document.body && p.children.length === 1) {
+          p.classList.add("at-only-debt-modal-off");
+        }
+      }
+    }
+  }
+
+  document.addEventListener("click", function () {
+    setTimeout(hideOnlyDebtModal, 60);
+  }, true);
+  setTimeout(hideOnlyDebtModal, 120);
+})();
 
   </script>
 </body>
