@@ -35987,6 +35987,93 @@
     };
   };
 })();
+(function () {
+  if (window.__asiatechPickFixV16) return;
+  window.__asiatechPickFixV16 = true;
+
+  var picking = false;
+  var lastPickAt = 0;
+
+  function findClientRow(target) {
+    if (!target || !target.closest) return null;
+    var el = target.closest("li, [role='option'], div");
+    while (el && el !== document.body) {
+      var txt = (el.textContent || "").trim();
+      if (txt.length > 2 && txt.length < 220 && /\+998\d{7}/.test(txt) && el.children.length <= 6) {
+        var r = el.getBoundingClientRect();
+        if (r.height >= 28 && r.height <= 95 && r.width >= 140) return el;
+      }
+      el = el.parentElement;
+    }
+    return null;
+  }
+
+  function fillClientDirect(row) {
+    var modal = row.closest("div[style*='fixed'], dialog, section") || document;
+    var nameInp = modal.querySelector("input[placeholder*='Mijoz ismini']");
+    if (!nameInp) return;
+
+    var raw = (row.textContent || "").trim();
+    var phoneMatch = raw.match(/\+998[\d\s-]{8,14}/);
+    var phone = phoneMatch ? phoneMatch[0].replace(/\s+/g, "") : "";
+    var name = raw
+      .replace(/\+998[\d\s-]{8,14}/g, "")
+      .replace(/\d[\d\s.]*\s*so['’`]?m/gi, "")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    if (name && nameInp.value !== name) {
+      nameInp.value = name;
+    }
+
+    var phoneInp = modal.querySelector("input[value*='+998'], input[placeholder*='Tel']");
+    if (phone && phoneInp && phoneInp !== nameInp && phoneInp.value !== phone) {
+      phoneInp.value = phone;
+    }
+
+    // Ro'yxatni yopish (qayta render loopga kirmaslik uchun)
+    var menu = row.parentElement;
+    if (menu && menu !== modal) {
+      menu.style.display = "none";
+    }
+  }
+
+  document.addEventListener(
+    "pointerdown",
+    function (e) {
+      var row = findClientRow(e.target);
+      if (!row) return;
+
+      var now = Date.now();
+      if (picking || now - lastPickAt < 350) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
+
+      picking = true;
+      lastPickAt = now;
+      window.__AT_PAUSED_OBSERVER = true;
+
+      // Asl click'ni 1 ta kadrda bloklamasdan, keyin darhol tozalaymiz
+      setTimeout(function () {
+        try {
+          fillClientDirect(row);
+        } finally {
+          window.__AT_PAUSED_OBSERVER = false;
+          picking = false;
+        }
+      }, 0);
+    },
+    true
+  );
+
+  // Konsoldan avvalgi setItem hook'ini qaytarish zarur bo'lsa
+  window.AT_RESET_PICK_LOCK = function () {
+    picking = false;
+    window.__AT_PAUSED_OBSERVER = false;
+  };
+})();
 
   </script>
 </body>
