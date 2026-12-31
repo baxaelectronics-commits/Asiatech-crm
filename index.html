@@ -33298,6 +33298,83 @@
   window.addEventListener("beforeprint", syncAllReceiptsBeforePrint, true);
   window.AT_SYNC_RECEIPT_NOW = syncAllReceiptsBeforePrint;
 })();
+(function () {
+  if (window.__asiatechReceiptPhoneFixV1) return;
+  window.__asiatechReceiptPhoneFixV1 = true;
+
+  var TARGET_PHONE = "+998777772268";
+  var OLD_PHONE_RE = /\+998\s*99\s*596\s*61\s*22/g;
+
+  function patchPhoneNodes(root) {
+    if (!root) return;
+
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    var node;
+    while ((node = walker.nextNode())) {
+      var val = node.nodeValue;
+      if (!val) continue;
+      if (OLD_PHONE_RE.test(val)) {
+        node.nodeValue = val.replace(OLD_PHONE_RE, TARGET_PHONE);
+      } else if (/Tel:\s*\+998[\d\s-]+/i.test(val) && node.parentElement && node.parentElement.closest && (node.parentElement.closest("[id*='print'], [class*='print'], [id*='receipt'], [class*='receipt'], [id*='chek'], [class*='chek']") || /To['’]lovingiz uchun rahmat/i.test(root.innerText || ""))) {
+        node.nodeValue = val.replace(/\+998[\d\s-]+/g, TARGET_PHONE);
+      }
+    }
+  }
+
+  function applyPhoneEverywhere() {
+    patchPhoneNodes(document.body);
+
+    Array.from(document.querySelectorAll("iframe")).forEach(function (ifr) {
+      try {
+        var doc = ifr.contentDocument;
+        if (!doc || !doc.body) return;
+        patchPhoneNodes(doc.body);
+        if (OLD_PHONE_RE.test(doc.body.innerHTML)) {
+          doc.body.innerHTML = doc.body.innerHTML.replace(OLD_PHONE_RE, TARGET_PHONE);
+        }
+      } catch (e) {}
+    });
+
+    try {
+      var raw = localStorage.getItem("asiatech_receipt_tpl_v1");
+      if (raw) {
+        var tpl = JSON.parse(raw);
+        if (tpl && tpl.phone !== TARGET_PHONE) {
+          tpl.phone = TARGET_PHONE;
+          localStorage.setItem("asiatech_receipt_tpl_v1", JSON.stringify(tpl));
+        }
+      }
+    } catch (e) {}
+  }
+
+  applyPhoneEverywhere();
+  window.addEventListener("beforeprint", applyPhoneEverywhere, true);
+
+  var origPrint = window.print;
+  function wrappedPrint() {
+    applyPhoneEverywhere();
+    return origPrint.apply(this, arguments);
+  }
+  try {
+    Object.defineProperty(window, "print", {
+      configurable: true,
+      get: function () { return wrappedPrint; },
+      set: function (fn) { origPrint = fn; }
+    });
+  } catch (e) {
+    window.print = wrappedPrint;
+  }
+
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest && e.target.closest("button, a");
+    if (!btn) return;
+    if (/chek|chop etish|печать/i.test(btn.innerText || "")) {
+      applyPhoneEverywhere();
+      setTimeout(applyPhoneEverywhere, 50);
+      setTimeout(applyPhoneEverywhere, 200);
+    }
+  }, true);
+})();
 
   </script>
 </body>
