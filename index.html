@@ -34622,6 +34622,139 @@
   }
   setTimeout(syncOrderModalDebt, 300);
 })();
+(function () {
+  if (window.__asiatechPaidSyncV4) return;
+  window.__asiatechPaidSyncV4 = true;
+
+  var STORE_KEY = "asiatech_paid_clients_v4";
+
+  function norm(s) {
+    return String(s || "")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim();
+  }
+
+  function loadPaidMap() {
+    try {
+      return JSON.parse(localStorage.getItem(STORE_KEY) || "{}") || {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function savePaidMap(map) {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify(map));
+    } catch (e) {}
+  }
+
+  function num(v) {
+    var n = parseFloat(String(v || "0").replace(/[^\d.-]/g, ""));
+    return isFinite(n) ? n : 0;
+  }
+
+  // 1. CRM modalida "Qolgan qarzi: 0 so'm" bo'lgan mijozlarni ro'yxatga olish
+  function harvestZeroDebtFromCrm() {
+    var map = loadPaidMap();
+    var changed = false;
+
+    document.querySelectorAll("div, section, dialog").forEach(function (box) {
+      var txt = box.innerText || "";
+      if (txt.indexOf("Asosiy qarzi") === -1 || txt.indexOf("Qolgan qarzi") === -1) return;
+
+      var remainMatch = txt.match(/Qolgan\s*qarzi[\s\S]{0,60}?([-\d\s]+)\s*so/i);
+      var remain = remainMatch ? num(remainMatch[1]) : null;
+      if (remain !== 0) return;
+
+      var lines = txt.split("\n").map(function (s) { return s.trim(); }).filter(Boolean);
+      var nameLine = lines[0] || "";
+      if (/^(adhamjon|sherzod|oybek)/i.test(nameLine) || nameLine.length > 2) {
+        var key = norm(nameLine);
+        if (key && !map[key]) {
+          map[key] = { clearedAt: Date.now(), name: nameLine };
+          changed = true;
+        }
+      }
+
+      var telMatch = txt.match(/Tel:\s*(\+?\d[\d\s-]{6,})/i);
+      if (telMatch) {
+        var digits = telMatch[1].replace(/\D/g, "");
+        if (digits.length >= 7 && !map["tel_" + digits]) {
+          map["tel_" + digits] = { clearedAt: Date.now(), phone: digits };
+          changed = true;
+        }
+      }
+    });
+
+    if (changed) savePaidMap(map);
+  }
+
+  // 2. Sotuvlar modalida mijoz CRM'da to'lagan bo'lsa qarzdorlikni 0 / yashil qilish
+  function applyPaidStatusToSales() {
+    harvestZeroDebtFromCrm();
+    var map = loadPaidMap();
+
+    document.querySelectorAll("div, section, dialog").forEach(function (modal) {
+      var txt = modal.innerText || "";
+      if (txt.indexOf("Xaridor buyurtmasi") === -1) return;
+
+      var inputs = Array.from(modal.querySelectorAll("input"));
+      var clientInp = inputs.find(function (i) {
+        var lbl = (i.parentElement && i.parentElement.innerText) || "";
+        return /kontragent/i.test(lbl);
+      });
+      var phoneInp = inputs.find(function (i) {
+        var lbl = (i.parentElement && i.parentElement.innerText) || "";
+        return /telefon/i.test(lbl);
+      });
+
+      var clientKey = norm(clientInp && clientInp.value);
+      var phoneKey = "tel_" + String((phoneInp && phoneInp.value) || "").replace(/\D/g, "");
+      var isPaidInCrm = Boolean((clientKey && map[clientKey]) || (phoneKey.length > 8 && map[phoneKey]));
+
+      if (!isPaidInCrm) return;
+
+      modal.querySelectorAll("div, span, p").forEach(function (el) {
+        var t = el.innerText || "";
+        if (t.indexOf("Qarzdorligi (") !== -1 && el.offsetHeight < 100) {
+          el.style.setProperty("background", "#ecfdf5", "important");
+          el.style.setProperty("border-color", "#10b981", "important");
+          el.style.setProperty("color", "#065f46", "important");
+          el.textContent = "CRM da to‘langan (Qarzdorlik 0 so‘m) — sotuv boshlash mumkin";
+        }
+      });
+
+      modal.querySelectorAll("input, select, textarea, button").forEach(function (ctrl) {
+        ctrl.disabled = false;
+        ctrl.readOnly = false;
+        ctrl.style.pointerEvents = "auto";
+        ctrl.style.opacity = "1";
+      });
+    });
+  }
+
+  document.addEventListener("click", function () {
+    setTimeout(harvestZeroDebtFromCrm, 120);
+    setTimeout(applyPaidStatusToSales, 220);
+  }, true);
+
+  var mo = new MutationObserver(function () {
+    harvestZeroDebtFromCrm();
+    applyPaidStatusToSales();
+  });
+  if (document.body) {
+    mo.observe(document.body, { childList: true, subtree: true });
+  }
+
+  setTimeout(applyPaidStatusToSales, 300);
+  window.AT_MARK_PAID_CLIENT = function (name) {
+    var map = loadPaidMap();
+    map[norm(name)] = { clearedAt: Date.now(), name: name };
+    savePaidMap(map);
+    applyPaidStatusToSales();
+  };
+})();
 
   </script>
 </body>
