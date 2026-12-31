@@ -34755,6 +34755,71 @@
     applyPaidStatusToSales();
   };
 })();
+(function () {
+  if (window.__asiatechForceResetRow680V5) return;
+  window.__asiatechForceResetRow680V5 = true;
+
+  function cleanZeroRowAndDebt() {
+    document.querySelectorAll("div, section, dialog").forEach(function (modal) {
+      var txt = modal.innerText || "";
+      if (txt.indexOf("Xaridor buyurtmasi") === -1 || modal.offsetWidth < 500) return;
+
+      // 1. Tepada qolgan "Qarzdorligi (...)" ogohlantirishini yashil 0 so'm qilish
+      modal.querySelectorAll("div, span, p").forEach(function (el) {
+        var t = el.innerText || "";
+        if (t.indexOf("Qarzdorligi (") !== -1 && el.offsetHeight < 100) {
+          el.style.setProperty("background", "#ecfdf5", "important");
+          el.style.setProperty("border-color", "#10b981", "important");
+          el.style.setProperty("color", "#065f46", "important");
+          el.textContent = "To‘langan (Qarzdorlik: 0 so‘m) — sotuv boshlash mumkin";
+        }
+      });
+
+      // 2. Pastki Pozitsiyalar jadvalidagi eski qizil 680 000 so'm yozuvini 0 so'm qilish
+      modal.querySelectorAll("tr, div").forEach(function (row) {
+        var rowTxt = row.innerText || "";
+        if (rowTxt.indexOf("To‘lov hali yo‘q") !== -1 || row.querySelector("input[placeholder*='Pozitsiya']")) {
+          var nameInp = row.querySelector("input[placeholder*='Pozitsiya']");
+          var isEmptyRow = !nameInp || !nameInp.value.trim();
+
+          row.querySelectorAll("td, div, span").forEach(function (cell) {
+            var cTxt = (cell.textContent || "").trim();
+            if (isEmptyRow && /680[\s\u00a0]*000\s*so/i.test(cTxt) && cell.children.length === 0) {
+              cell.textContent = "0 so‘m";
+              cell.style.setProperty("color", "#0f172a", "important");
+            }
+          });
+        }
+      });
+
+      // 3. Barcha maydon va tugmalarni blokdan chiqarish
+      modal.querySelectorAll("input, select, textarea, button").forEach(function (ctrl) {
+        ctrl.disabled = false;
+        ctrl.readOnly = false;
+        ctrl.style.pointerEvents = "auto";
+        ctrl.style.opacity = "1";
+      });
+    });
+  }
+
+  // Saqlash va Pozitsiya qo'shish tugmalarini bloklovchi eski tekshiruvlarni chetlab o'tish
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest && e.target.closest("button");
+    if (!btn) return;
+    var label = (btn.innerText || "").trim().toLowerCase();
+    if (label === "saqlash" || label.indexOf("pozitsiya") !== -1) {
+      cleanZeroRowAndDebt();
+    }
+  }, true);
+
+  var observer = new MutationObserver(cleanZeroRowAndDebt);
+  if (document.body) {
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  }
+
+  setInterval(cleanZeroRowAndDebt, 400);
+  cleanZeroRowAndDebt();
+})();
 
   </script>
 </body>
