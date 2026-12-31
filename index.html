@@ -34899,6 +34899,219 @@
   setTimeout(hideByHeaderAndText, 100);
   setInterval(hideByHeaderAndText, 800);
 })();
+(function () {
+  if (window.__asiatechSalesCleanAllV27) return;
+  window.__asiatechSalesCleanAllV27 = true;
+
+  window.__AT_PICK_LOCK = false;
+  window.__AT_PAUSED_OBSERVER = false;
+
+  var STYLE_ID = "at-sales-clean-v27";
+  if (!document.getElementById(STYLE_ID)) {
+    var st = document.createElement("style");
+    st.id = STYLE_ID;
+    st.textContent =
+      ".at-v27-off { display: none !important; visibility: hidden !important; pointer-events: none !important; width: 0 !important; min-width: 0 !important; padding: 0 !important; margin: 0 !important; }";
+    document.head.appendChild(st);
+  }
+
+  function num(v) {
+    var n = parseFloat(String(v || "0").replace(/[^\d.-]/g, ""));
+    return isFinite(n) ? n : 0;
+  }
+
+  function fmt(n) {
+    return Math.max(0, Math.round(n || 0)).toLocaleString("ru-RU") + " so‘m";
+  }
+
+  function getOrderModal() {
+    var els = document.querySelectorAll("div, section, dialog");
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (el.offsetWidth > 500 && (el.textContent || "").indexOf("Xaridor buyurtmasi") !== -1) {
+        return el;
+      }
+    }
+    return null;
+  }
+
+  function cleanSalesUI() {
+    // 1. Sotuv ustiga chiqadigan "Kirim qilish / Asosiy qarzi" modalini olib tashlash
+    var modals = document.querySelectorAll("div, section, dialog");
+    for (var m = 0; m < modals.length; m++) {
+      var box = modals[m];
+      if (box.id === "ms-top-bar" || box.classList.contains("at-v27-off")) continue;
+      var txt = box.textContent || "";
+      if (
+        txt.indexOf("Kirim qilish") !== -1 &&
+        txt.indexOf("Asosiy qarzi") !== -1 &&
+        txt.indexOf("Qolgan qarzi") !== -1 &&
+        txt.indexOf("Xaridor buyurtmasi") === -1
+      ) {
+        box.classList.add("at-v27-off");
+        if (box.parentElement && box.parentElement !== document.body && box.parentElement.children.length === 1) {
+          box.parentElement.classList.add("at-v27-off");
+        }
+      }
+    }
+
+    var modal = getOrderModal();
+    if (!modal) return;
+
+    // 2. "Alohida skidka" ustuni va "680 000 so'm" yozuvlarini yashirish
+    var all = Array.from(modal.querySelectorAll("*"));
+    var discRect = null;
+
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (el.id === STYLE_ID || el.children.length > 0) continue;
+      var t = (el.textContent || "").replace(/\s+/g, " ").trim();
+
+      if (/^alohida skidka$/i.test(t)) {
+        discRect = el.getBoundingClientRect();
+        var th = el.closest("th, td, [role='columnheader']") || el;
+        th.classList.add("at-v27-off");
+      }
+
+      if (/^680[\s.,]?000\s*so['’`]?m$/i.test(t)) {
+        var td = el.closest("td, [role='cell']") || el;
+        td.classList.add("at-v27-off");
+      }
+    }
+
+    if (discRect && discRect.width > 0) {
+      var cx = discRect.left + discRect.width / 2;
+      for (var j = 0; j < all.length; j++) {
+        var cell = all[j];
+        if (cell === modal || cell.contains(modal) || cell.id === STYLE_ID) continue;
+        var r = cell.getBoundingClientRect();
+        if (r.height > 18 && r.height < 130 && r.width < 260 && r.top >= discRect.bottom - 5) {
+          if (r.left <= cx && r.right >= cx) {
+            cell.classList.add("at-v27-off");
+          }
+        }
+      }
+    }
+
+    // 3. Qator va umumiy summani Miqdori * Narxi bo'yicha toza hisoblash
+    var rows = Array.from(modal.querySelectorAll("tr, [role='row'], div")).filter(function (tr) {
+      return tr.querySelectorAll("input[type='number']").length >= 2 && tr.offsetHeight >= 36 && tr.offsetHeight <= 140;
+    });
+
+    var subtotal = 0;
+    rows.forEach(function (tr) {
+      var nums = tr.querySelectorAll("input[type='number']");
+      var qty = Math.max(1, num(nums[0].value));
+      var price = Math.max(0, num(nums[1].value));
+      var sum = qty * price;
+      subtotal += sum;
+
+      var visibleCells = Array.from(tr.children || []).filter(function (c) {
+        return !c.classList.contains("at-v27-off");
+      });
+      for (var k = visibleCells.length - 1; k >= 0; k--) {
+        if (!visibleCells[k].querySelector("input") && !visibleCells[k].querySelector("button")) {
+          visibleCells[k].textContent = fmt(sum);
+          visibleCells[k].style.color = "#0f172a";
+          break;
+        }
+      }
+    });
+
+    for (var s = 0; s < all.length; s++) {
+      var lbl = all[s];
+      if (lbl.children.length > 0) continue;
+      var lt = (lbl.textContent || "").trim();
+      if (/^Oraliq jami:/i.test(lt)) lbl.textContent = "Oraliq jami: " + fmt(subtotal);
+      if (/^Umumiy summa:/i.test(lt)) lbl.textContent = "Umumiy summa: " + fmt(subtotal);
+      if (/^Skidkalar:/i.test(lt) && lt.indexOf("|") === -1) lbl.textContent = "Skidkalar: 0 so‘m";
+    }
+  }
+
+  // 4. Mijoz tanlanganda qotib qolishni oldini olish (1 martalik tez to'ldirish)
+  var nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value");
+  function setFast(inp, val) {
+    if (!inp || inp.value === val) return;
+    if (nativeSetter && nativeSetter.set) nativeSetter.set.call(inp, val);
+    else inp.value = val;
+  }
+
+  var pickBusy = false;
+  document.addEventListener(
+    "pointerdown",
+    function (e) {
+      if (pickBusy) return;
+      var el = e.target && e.target.closest ? e.target.closest("li, [role='option'], div") : null;
+      var hops = 0;
+      var row = null;
+      while (el && el !== document.body && hops < 6) {
+        var t = (el.textContent || "").replace(/\s+/g, " ").trim();
+        if (t.length > 3 && t.length < 220 && /\+998\d{7}/.test(t) && el.children.length <= 6) {
+          var r = el.getBoundingClientRect();
+          if (r.height >= 28 && r.height <= 110 && r.width >= 150) {
+            row = el;
+            break;
+          }
+        }
+        el = el.parentElement;
+        hops++;
+      }
+      if (!row) return;
+
+      var modal = getOrderModal();
+      if (!modal) return;
+      var nameInp = modal.querySelector("input[placeholder*='Mijoz ismini']");
+      if (!nameInp) return;
+
+      pickBusy = true;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+
+      var raw = (row.textContent || "").replace(/\s+/g, " ").trim();
+      var phMatch = raw.match(/\+998[\d\s-]{8,14}/);
+      var phone = phMatch ? phMatch[0].replace(/\s+/g, "") : "";
+      var name = raw
+        .replace(/\+998[\d\s-]{8,14}/g, "")
+        .replace(/\d[\d\s.]*\s*so['’`]?m/gi, "")
+        .trim();
+
+      var phoneInp = Array.from(modal.querySelectorAll("input")).find(function (inp) {
+        if (inp === nameInp) return false;
+        var lbl = ((inp.parentElement && inp.parentElement.innerText) || "").toLowerCase();
+        return lbl.indexOf("telefon") !== -1 || /\+998/.test(inp.value || "");
+      });
+
+      setFast(nameInp, name);
+      if (phone && phoneInp) setFast(phoneInp, phone);
+
+      var rect = nameInp.getBoundingClientRect();
+      Array.from(modal.querySelectorAll("div, ul")).forEach(function (box) {
+        if (box === nameInp || box.contains(nameInp)) return;
+        var br = box.getBoundingClientRect();
+        if (br.height >= 55 && br.height <= 460 && Math.abs(br.top - rect.bottom) < 55 && Math.abs(br.left - rect.left) < 180) {
+          box.style.display = "none";
+        }
+      });
+
+      setTimeout(function () {
+        cleanSalesUI();
+        pickBusy = false;
+      }, 100);
+    },
+    true
+  );
+
+  var timer = null;
+  function scheduleClean() {
+    clearTimeout(timer);
+    timer = setTimeout(cleanSalesUI, 80);
+  }
+
+  document.addEventListener("input", scheduleClean, true);
+  document.addEventListener("click", scheduleClean, true);
+  setTimeout(cleanSalesUI, 120);
+  setInterval(cleanSalesUI, 1000);
+})();
 
   </script>
 </body>
