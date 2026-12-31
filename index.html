@@ -34820,6 +34820,214 @@
   setInterval(cleanZeroRowAndDebt, 400);
   cleanZeroRowAndDebt();
 })();
+(function () {
+  if (window.__asiatechRealCrmDebtSyncV6) return;
+  window.__asiatechRealCrmDebtSyncV6 = true;
+
+  var CRM_DEBT_CACHE_KEY = "asiatech_crm_real_debt_map_v6";
+
+  function normName(s) {
+    return String(s || "")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim();
+  }
+
+  function parseAmount(v) {
+    var n = parseFloat(String(v || "0").replace(/[^\d.-]/g, ""));
+    return isFinite(n) ? n : 0;
+  }
+
+  function formatSum(n) {
+    return Math.max(0, Math.round(n || 0)).toLocaleString("ru-RU") + " so‘m";
+  }
+
+  function getDebtMap() {
+    try {
+      return JSON.parse(localStorage.getItem(CRM_DEBT_CACHE_KEY) || "{}") || {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveDebtMap(map) {
+    try {
+      localStorage.setItem(CRM_DEBT_CACHE_KEY, JSON.stringify(map));
+    } catch (e) {}
+  }
+
+  // 1. CRM bo'limi jadvalidan va CRM to'lov modalidan har bir mijozning HAQIQIY qolgan qarzini yig'ish
+  function collectRealCrmDebts() {
+    var map = getDebtMap();
+    var changed = false;
+
+    // A) CRM -> Qarzdor mijozlar jadvali satrlaridan o'qish
+    document.querySelectorAll("tr").forEach(function (tr) {
+      var cells = Array.from(tr.children);
+      if (cells.length < 4) return;
+      var rowTxt = tr.innerText || "";
+      if (rowTxt.indexOf("Qarz to‘lash") === -1 && rowTxt.indexOf("Qarz to'lash") === -1) return;
+
+      var rawName = (cells[0].innerText || "").split("\n")[0].trim();
+      var key = normName(rawName);
+      if (!key) return;
+
+      // Satr ichidagi oxirgi summa odatda Qolgan qarz bo'ladi
+      var sumMatches = rowTxt.match(/([\d\s\u00a0]+)\s*so['’`]?m/gi);
+      if (sumMatches && sumMatches.length) {
+        var lastDebt = parseAmount(sumMatches[sumMatches.length - 1]);
+        if (map[key] !== lastDebt) {
+          map[key] = lastDebt;
+          changed = true;
+        }
+      }
+    });
+
+    // B) CRM -> Qarz to'lash modalidan (Asosiy qarzi / Jami kirim / Qolgan qarzi) aniq o'qish
+    document.querySelectorAll("div, section, dialog").forEach(function (box) {
+      var txt = box.innerText || "";
+      if (txt.indexOf("Asosiy qarzi") === -1 || txt.indexOf("Qolgan qarzi") === -1) return;
+
+      var lines = txt.split("\n").map(function (s) { return s.trim(); }).filter(Boolean);
+      var clientName = lines[0] || "";
+      var key = normName(clientName);
+      if (!key) return;
+
+      var remMatch = txt.match(/Qolgan\s*qarzi[\s\S]{0,60}?([-\d\s\u00a0]+)\s*so/i);
+      if (remMatch) {
+        var remain = Math.max(0, parseAmount(remMatch[1]));
+        if (map[key] !== remain) {
+          map[key] = remain;
+          changed = true;
+        }
+      }
+    });
+
+    // C) localStorage ichidagi mijoz/qarz obyektlaridan hisoblash (baseDebt - paid)
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if (!k || k === CRM_DEBT_CACHE_KEY || /receipt|staff|login|qr|tpl/i.test(k)) continue;
+      try {
+        var data = JSON.parse(localStorage.getItem(k) || "null");
+        if (!Array.isArray(data)) continue;
+        data.forEach(function (item) {
+          if (!item || typeof item !== "object") return;
+          var nm = item.customer || item.client || item.mijoz || item.kontragent || item.name;
+          var key = normName(nm);
+          if (!key) return;
+
+          var base = parseAmount(item.totalDebt || item.asosiyQarz || item.debt || item.qarz);
+          var paid = parseAmount(item.paid || item.kirim || item.tolangan);
+          if (Array.isArray(item.payments || item.kirimlar || item.history)) {
+            var arr = item.payments || item.kirimlar || item.history;
+            var pSum = arr.reduce(function (acc, p) {
+              return acc + Math.abs(parseAmount(p && (p.amount || p.sum || p.summa || p.kirim)));
+            }, 0);
+            if (pSum > 0) paid = pSum;
+          }
+          if (base > 0 && paid > 0 && map[key] === undefined) {
+            map[key] = Math.max(0, base - paid);
+            changed = true;
+          }
+        });
+      } catch (e) {}
+    }
+
+    if (changed) saveDebtMap(map);
+    return map;
+  }
+
+  // 2. Sotuvlar modalida ham Kontragent dropdownida, ham Qarzdorlik blokida CRM qoldig'ini ko'rsatish
+  function applyRealDebtInSalesModal() {
+    var debtMap = collectRealCrmDebts();
+
+    document.querySelectorAll("div, section, dialog").forEach(function (modal) {
+      var txt = modal.innerText || "";
+      if (txt.indexOf("Xaridor buyurtmasi") === -1 || modal.offsetWidth < 500) return;
+
+      var clientInp = Array.from(modal.querySelectorAll("input")).find(function (inp) {
+        var lbl = (inp.parentElement && inp.parentElement.innerText) || "";
+        return /kontragent/i.test(lbl);
+      });
+
+      var clientName = clientInp ? clientInp.value.trim() : "";
+      var clientKey = normName(clientName);
+
+      // A) Kontragent qidiruv ro'yxatidagi eski summani CRM qoldiq qarziga yangilash
+      modal.querySelectorAll("div, li, button, span").forEach(function (opt) {
+        if (opt.children.length > 3) return;
+        var oTxt = opt.innerText || "";
+        if (!/\+998\d{7,}/.test(oTxt) || !/so['’`]?m/i.test(oTxt)) return;
+
+        var optName = oTxt.split("+998")[0].trim();
+        var oKey = normName(optName);
+        if (oKey && debtMap[oKey] !== undefined) {
+          var newDebtText = formatSum(debtMap[oKey]);
+          opt.querySelectorAll("*").forEach(function (leaf) {
+            if (leaf.children.length === 0 && /[\d\s\u00a0]+\s*so['’`]?m/i.test(leaf.textContent || "")) {
+              if (leaf.textContent.trim() !== newDebtText) {
+                leaf.textContent = newDebtText;
+              }
+            }
+          });
+        }
+      });
+
+      // B) Tanlangan mijozning CRM dagi aniq qoldiq qarzini ko'rsatish
+      var alertBox = Array.from(modal.querySelectorAll("div, span, p")).find(function (el) {
+        var t = el.innerText || "";
+        return (
+          (t.indexOf("Qarzdorligi (") !== -1 || t.indexOf("To‘langan (Qarzdorlik:") !== -1 || t.indexOf("CRM qarz qoldig‘i") !== -1) &&
+          el.offsetHeight < 100
+        );
+      });
+
+      if (alertBox && clientKey) {
+        var realRemain = debtMap[clientKey];
+
+        // Agar CRM'da ushbu mijoz topilgan bo'lsa — aniq CRM qoldig'ini ko'rsatamiz
+        if (realRemain !== undefined) {
+          if (realRemain <= 0) {
+            alertBox.style.setProperty("background", "#ecfdf5", "important");
+            alertBox.style.setProperty("border-color", "#10b981", "important");
+            alertBox.style.setProperty("color", "#065f46", "important");
+            alertBox.textContent = "CRM qarz qoldig‘i (" + clientName + "): 0 so‘m — to‘liq to‘langan";
+          } else {
+            alertBox.style.setProperty("background", "#fef2f2", "important");
+            alertBox.style.setProperty("border-color", "#ef4444", "important");
+            alertBox.style.setProperty("color", "#b91c1c", "important");
+            alertBox.textContent = "CRM qarz qoldig‘i (" + clientName + "): " + formatSum(realRemain) + " (sotuvga ruxsat berilgan)";
+          }
+        }
+      }
+
+      // C) Sotuv kiritish va Saqlash tugmalarini blokdan ochiq qoldirish
+      modal.querySelectorAll("input, select, textarea, button").forEach(function (ctrl) {
+        ctrl.disabled = false;
+        ctrl.readOnly = false;
+        ctrl.style.pointerEvents = "auto";
+        ctrl.style.opacity = "1";
+      });
+    });
+  }
+
+  document.addEventListener("click", function () {
+    setTimeout(applyRealDebtInSalesModal, 120);
+    setTimeout(applyRealDebtInSalesModal, 400);
+  }, true);
+
+  document.addEventListener("input", function () {
+    setTimeout(applyRealDebtInSalesModal, 80);
+  }, true);
+
+  var mo = new MutationObserver(applyRealDebtInSalesModal);
+  if (document.body) {
+    mo.observe(document.body, { childList: true, subtree: true });
+  }
+
+  setTimeout(applyRealDebtInSalesModal, 300);
+  window.AT_SYNC_REAL_CRM_DEBT = applyRealDebtInSalesModal;
+})();
 
   </script>
 </body>
