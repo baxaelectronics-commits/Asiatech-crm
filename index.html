@@ -34428,6 +34428,88 @@
   setTimeout(renderSavatPdf, 350);
   window.AT_RENDER_SAVAT_PDF = renderSavatPdf;
 })();
+(function () {
+  if (window.__asiatechDebtModalCloseFixV1) return;
+  window.__asiatechDebtModalCloseFixV1 = true;
+
+  function findDebtModal(el) {
+    var cur = el;
+    while (cur && cur !== document.body) {
+      var txt = cur.innerText || "";
+      var hasDebtMarkers =
+        txt.indexOf("Asosiy qarzi") !== -1 &&
+        txt.indexOf("Kirim qilish") !== -1 &&
+        txt.indexOf("Qolgan qarzi") !== -1;
+      if (hasDebtMarkers && cur.offsetHeight < 700 && cur.offsetWidth < 950) {
+        return cur;
+      }
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+
+  function closeDebtModal(triggerEl) {
+    var modal = findDebtModal(triggerEl);
+    if (!modal) {
+      Array.from(document.querySelectorAll("div, section, dialog")).forEach(function (box) {
+        var t = box.innerText || "";
+        if (
+          t.indexOf("Asosiy qarzi") !== -1 &&
+          t.indexOf("Kirim qilish") !== -1 &&
+          box.offsetHeight < 700
+        ) {
+          modal = box;
+        }
+      });
+    }
+    if (!modal) return;
+
+    var backdrop = modal.parentElement;
+    modal.style.setProperty("display", "none", "important");
+    if (
+      backdrop &&
+      backdrop !== document.body &&
+      backdrop.children.length === 1 &&
+      backdrop.offsetWidth >= window.innerWidth * 0.8
+    ) {
+      backdrop.style.setProperty("display", "none", "important");
+    }
+
+    // Orqadagi buyurtma formasida pozitsiya kiritishni tiklash
+    document.querySelectorAll("input, select, button, [contenteditable]").forEach(function (ctrl) {
+      if (ctrl.closest && ctrl.closest("#at-company-direct-modal")) return;
+      ctrl.style.pointerEvents = "auto";
+      if (ctrl.tagName === "INPUT" && /pozitsiya|tovar|mahsulot/i.test(ctrl.placeholder || "")) {
+        ctrl.disabled = false;
+        ctrl.readOnly = false;
+      }
+    });
+  }
+
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest && e.target.closest("button");
+    if (!btn) return;
+    var label = (btn.innerText || btn.textContent || "").trim().toLowerCase();
+
+    if (label === "kirim qilish") {
+      setTimeout(function () { closeDebtModal(btn); }, 180);
+      setTimeout(function () { closeDebtModal(btn); }, 550);
+    } else if (label === "yopish" && findDebtModal(btn)) {
+      e.preventDefault();
+      closeDebtModal(btn);
+    }
+  }, true);
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") {
+      closeDebtModal(document.activeElement);
+    }
+  });
+
+  window.AT_CLOSE_DEBT_MODAL = function () {
+    closeDebtModal(document.body);
+  };
+})();
 
   </script>
 </body>
