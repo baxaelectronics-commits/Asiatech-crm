@@ -35918,6 +35918,75 @@
     }
   }, true);
 })();
+(function () {
+  if (window.__asiatechClientPickSafeV14) return;
+  window.__asiatechClientPickSafeV14 = true;
+
+  // 1. Muzlatuvchi eski interval/timeout izlarini tozalash (faqat o'zimizning guard bilan)
+  window.__AT_PICK_LOCK = false;
+
+  // 2. Agar sahifada localStorage.setItem hook'i aylanayotgan bo'lsa, faqat recursion guard qo'yish
+  var origSetItem = Storage.prototype.setItem;
+  if (!origSetItem.__atSafeGuard) {
+    var writingKey = null;
+    var safeSetItem = function (k, v) {
+      if (writingKey === k) return;
+      writingKey = k;
+      try {
+        return origSetItem.call(this, k, v);
+      } finally {
+        writingKey = null;
+      }
+    };
+    safeSetItem.__atSafeGuard = true;
+    Storage.prototype.setItem = safeSetItem;
+  }
+
+  // 3. Mijoz ro'yxatidagi element bosilganda qayta-render siklini uzib qo'yish
+  document.addEventListener(
+    "click",
+    function (e) {
+      if (window.__AT_PICK_LOCK) return;
+      var target = e.target;
+      if (!target || !target.closest) return;
+
+      // Kontragent dropdown ichidagi qatormi?
+      var row = target.closest("li, [role='option'], div");
+      if (!row) return;
+      var txt = row.textContent || "";
+      if (!/\+998\d{7}/.test(txt) || txt.length > 260) return;
+
+      var modal = row.closest("div[style*='fixed'], dialog, section");
+      if (!modal) return;
+      var nameInp = modal.querySelector("input[placeholder*='Mijoz ismini']");
+      if (!nameInp) return;
+
+      // Asl click ishlashi uchun 1-frame ruxsat, keyin qisqa lock (takroriy render loopni to'xtatadi)
+      window.__AT_PICK_LOCK = true;
+      window.__AT_PAUSED_OBSERVER = true;
+
+      setTimeout(function () {
+        var phoneMatch = txt.match(/\+998[\d\s-]{8,14}/);
+        var phoneInp = modal.querySelector("input[value*='+998'], input[placeholder*='Tel']");
+        if (phoneMatch && phoneInp && phoneInp.value !== phoneMatch[0].trim()) {
+          phoneInp.value = phoneMatch[0].trim();
+        }
+        window.__AT_PAUSED_OBSERVER = false;
+        window.__AT_PICK_LOCK = false;
+      }, 60);
+    },
+    false
+  );
+
+  // 4. Sahifa "Не отвечает"ga tushmasligi uchun tezkor diagnostika (Console'da tekshirishga)
+  window.AT_CHECK_CLIENT_HOOKS = function () {
+    return {
+      v14: true,
+      setItemGuarded: Boolean(Storage.prototype.setItem.__atSafeGuard),
+      localStorageKeys: Object.keys(localStorage)
+    };
+  };
+})();
 
   </script>
 </body>
