@@ -34183,6 +34183,251 @@
   setTimeout(mountSavatPanel, 300);
   window.AT_FORCE_SAVAT_REPORT = mountSavatPanel;
 })();
+(function () {
+  if (window.__asiatechSavatPdfExactV3) return;
+  window.__asiatechSavatPdfExactV3 = true;
+
+  var WRAP_ID = "at-savat-pdf-wrap";
+  var STYLE_ID = "at-savat-pdf-style";
+  var HIDE_CLS = "at-savat-hide-old";
+
+  function injectStyle() {
+    if (document.getElementById(STYLE_ID)) return;
+    var st = document.createElement("style");
+    st.id = STYLE_ID;
+    st.textContent =
+      "." + HIDE_CLS + " { display: none !important; }" +
+      "#" + WRAP_ID + " { margin: 14px 16px 28px; padding: 18px; background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; box-shadow: 0 8px 24px rgba(15,23,42,0.08); font-family: Arial, sans-serif; color: #0f172a; }" +
+      "#" + WRAP_ID + " .head { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px; }" +
+      "#" + WRAP_ID + " .head h2 { margin:0; font-size:18px; color:#0f294a; }" +
+      "#" + WRAP_ID + " .meta { font-size:12px; color:#475569; margin-top:3px; }" +
+      "#" + WRAP_ID + " .actions { display:flex; gap:8px; flex-wrap:wrap; }" +
+      "#" + WRAP_ID + " .btn-pdf { background:#dc2626; color:#fff; border:0; padding:9px 16px; border-radius:7px; font-weight:700; cursor:pointer; }" +
+      "#" + WRAP_ID + " .btn-ref { background:#1d4ed8; color:#fff; border:0; padding:9px 14px; border-radius:7px; font-weight:600; cursor:pointer; }" +
+      "#" + WRAP_ID + " .kpis { display:grid; grid-template-columns:repeat(4,minmax(120px,1fr)); gap:10px; margin-bottom:14px; }" +
+      "#" + WRAP_ID + " .kpi { background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px; }" +
+      "#" + WRAP_ID + " .kpi small { display:block; font-size:11px; color:#64748b; }" +
+      "#" + WRAP_ID + " .kpi b { font-size:15px; }" +
+      "#" + WRAP_ID + " h3 { margin:14px 0 6px; font-size:14px; }" +
+      "#" + WRAP_ID + " table { width:100%; border-collapse:collapse; font-size:12.5px; margin-bottom:12px; }" +
+      "#" + WRAP_ID + " th, #" + WRAP_ID + " td { border:1px solid #cbd5e1; padding:7px 8px; text-align:left; }" +
+      "#" + WRAP_ID + " th { background:#f1f5f9; }" +
+      "@media print {" +
+      "  body * { visibility: hidden !important; }" +
+      "  #" + WRAP_ID + ", #" + WRAP_ID + " * { visibility: visible !important; }" +
+      "  #" + WRAP_ID + " { position: fixed; left: 0; top: 0; width: 100%; margin: 0; padding: 12px; border: 0; box-shadow: none; }" +
+      "  #" + WRAP_ID + " .actions { display: none !important; }" +
+      "}";
+    document.head.appendChild(st);
+  }
+
+  function toNum(v) {
+    var n = parseFloat(String(v || "0").replace(/[^\d.-]/g, ""));
+    return isFinite(n) ? n : 0;
+  }
+
+  function fmtSum(n) {
+    return Math.round(n || 0).toLocaleString("ru-RU") + " so‘m";
+  }
+
+  function isSavatSelected() {
+    var bar = document.getElementById("ms-top-bar");
+    if (bar) {
+      var act = bar.querySelector(".active, .nav-item.active, [aria-current='page']");
+      if (act && /savat/i.test(act.textContent || "")) return true;
+    }
+    return (document.body && document.body.innerText || "").indexOf("Mijozlar — Mijozlar buyurtmalari") !== -1;
+  }
+
+  function collectSold() {
+    var list = [];
+    var seen = new Set();
+
+    function add(item) {
+      var prod = String(item.product || "").trim();
+      if (!prod) return;
+      var qty = toNum(item.qty) || 1;
+      var price = toNum(item.price);
+      var total = toNum(item.total) || qty * price;
+      var customer = String(item.customer || "Yangi xaridor").trim();
+      var date = String(item.date || "-").trim();
+      var key = [customer, prod, qty, price, total, date].join("|");
+      if (seen.has(key)) return;
+      seen.add(key);
+      list.push({ customer: customer, product: prod, qty: qty, price: price, total: total, date: date });
+    }
+
+    // 1. localStorage dagi buyurtma/savdo massivlari
+    for (var i = 0; i < localStorage.length; i++) {
+      var key = localStorage.key(i);
+      if (!key || /receipt|staff|login|qr|style|theme/i.test(key)) continue;
+      try {
+        var data = JSON.parse(localStorage.getItem(key) || "null");
+        if (!Array.isArray(data)) continue;
+        data.forEach(function (row) {
+          if (!row || typeof row !== "object") return;
+          var cust = row.customer || row.client || row.mijoz || row.buyerName || "Yangi xaridor";
+          var dt = row.date || row.createdAt || row.sana || "-";
+          var items = row.items || row.products || row.tovarlar || row.cart;
+          if (Array.isArray(items) && items.length) {
+            items.forEach(function (it) {
+              if (!it) return;
+              add({
+                customer: cust,
+                date: dt,
+                product: it.name || it.title || it.product || it.tovar,
+                qty: it.qty || it.quantity || it.miqdor || 1,
+                price: it.price || it.narx || 0,
+                total: it.total || it.summa || 0
+              });
+            });
+          } else if (row.product || row.tovar || row.mahsulot) {
+            add({
+              customer: cust,
+              date: dt,
+              product: row.product || row.tovar || row.mahsulot,
+              qty: row.qty || row.miqdor || 1,
+              price: row.price || row.narx || 0,
+              total: row.total || row.summa || 0
+            });
+          }
+        });
+      } catch (e) {}
+    }
+
+    // 2. Sahifadagi buyurtma kartochkalari
+    document.querySelectorAll("div, section, article").forEach(function (el) {
+      if (el.closest("#" + WRAP_ID)) return;
+      var txt = el.innerText || "";
+      if (txt.indexOf("Olgan mahsuloti") === -1 || txt.indexOf("Miqdori") === -1) return;
+      if (el.querySelectorAll("table").length > 1) return;
+      var lines = txt.split("\n").map(function (s) { return s.trim(); }).filter(Boolean);
+      var top = lines[0] || "";
+      var dtM = top.match(/(\d{2}\.\d{2}\.\d{4}(?:\s+\d{2}:\d{2})?)/);
+      var cust = top.replace(/№[^\s]*/, "").replace(/\(.*?\)/, "").trim() || "Yangi xaridor";
+      el.querySelectorAll("table tr").forEach(function (tr) {
+        var td = Array.from(tr.children);
+        if (td.length < 4) return;
+        var p = (td[0].innerText || "").trim();
+        if (!p || /olgan mahsuloti/i.test(p)) return;
+        add({
+          customer: cust,
+          date: dtM ? dtM[1] : "-",
+          product: p,
+          qty: toNum(td[1].innerText) || 1,
+          price: toNum(td[2].innerText),
+          total: toNum(td[3].innerText)
+        });
+      });
+    });
+
+    return list;
+  }
+
+  function hideOldOrderBlocks() {
+    document.querySelectorAll("div, section, article").forEach(function (el) {
+      if (el.id === WRAP_ID || el.closest("#" + WRAP_ID) || el.id === "ms-top-bar") return;
+      var txt = el.innerText || "";
+      if (
+        (txt.indexOf("Mijozlar — Mijozlar buyurtmalari") !== -1 && el.offsetHeight < 520) ||
+        (txt.indexOf("Olgan mahsuloti") !== -1 && txt.indexOf("Buyurtma №") !== -1 && el.offsetHeight < 300)
+      ) {
+        el.classList.add(HIDE_CLS);
+      }
+    });
+  }
+
+  function renderSavatPdf() {
+    if (!isSavatSelected()) return;
+    injectStyle();
+    hideOldOrderBlocks();
+
+    var items = collectSold();
+    var map = {};
+    items.forEach(function (it) {
+      if (!map[it.product]) {
+        map[it.product] = { product: it.product, qty: 0, total: 0, clients: new Set() };
+      }
+      map[it.product].qty += it.qty;
+      map[it.product].total += it.total;
+      map[it.product].clients.add(it.customer);
+    });
+    var summary = Object.keys(map).map(function (k) { return map[k]; });
+    var totalQty = items.reduce(function (a, b) { return a + b.qty; }, 0);
+    var totalSum = items.reduce(function (a, b) { return a + b.total; }, 0);
+    var clientCount = new Set(items.map(function (x) { return x.customer; })).size;
+
+    var wrap = document.getElementById(WRAP_ID);
+    if (!wrap) {
+      wrap = document.createElement("div");
+      wrap.id = WRAP_ID;
+      var bar = document.getElementById("ms-top-bar");
+      if (bar && bar.parentElement) {
+        bar.insertAdjacentElement("afterend", wrap);
+      } else {
+        document.body.prepend(wrap);
+      }
+    }
+
+    var sumRows = summary.length
+      ? summary.map(function (s, i) {
+          return "<tr><td>" + (i + 1) + "</td><td><b>" + s.product + "</b></td><td>" + s.qty + " dona</td><td>" + fmtSum(s.qty ? s.total / s.qty : 0) + "</td><td><b>" + fmtSum(s.total) + "</b></td><td>" + Array.from(s.clients).join(", ") + "</td></tr>";
+        }).join("")
+      : "<tr><td colspan='6'>Sotilgan mahsulotlar topilmadi</td></tr>";
+
+    var detRows = items.length
+      ? items.map(function (it, i) {
+          return "<tr><td>" + (i + 1) + "</td><td>" + it.date + "</td><td><b>" + it.customer + "</b></td><td>" + it.product + "</td><td>" + it.qty + " dona</td><td>" + fmtSum(it.price) + "</td><td><b>" + fmtSum(it.total) + "</b></td></tr>";
+        }).join("")
+      : "<tr><td colspan='7'>Buyurtmalar ro‘yxati bo‘sh</td></tr>";
+
+    wrap.innerHTML =
+      "<div class='head'>" +
+        "<div>" +
+          "<h2>Savat — Sotilgan mahsulotlar PDF hisoboti</h2>" +
+          "<div class='meta'>Sana: " + new Date().toLocaleString() + " • Nimadan nechta, qancha, miqdor va kimga sotilgani</div>" +
+        "</div>" +
+        "<div class='actions'>" +
+          "<button type='button' class='btn-ref' id='at-sv-reload'>Yangilash</button>" +
+          "<button type='button' class='btn-pdf' id='at-sv-save-pdf'>PDF saqlash / Chop etish</button>" +
+        "</div>" +
+      "</div>" +
+      "<div class='kpis'>" +
+        "<div class='kpi'><small>Mahsulot turlari</small><b>" + summary.length + " xil</b></div>" +
+        "<div class='kpi'><small>Jami miqdor (soni)</small><b>" + totalQty + " dona</b></div>" +
+        "<div class='kpi'><small>Xaridorlar (kimga)</small><b>" + clientCount + " ta</b></div>" +
+        "<div class='kpi'><small>Jami summa</small><b>" + fmtSum(totalSum) + "</b></div>" +
+      "</div>" +
+      "<h3>1. Sotilgan mahsulotlar jami (Nima, soni, miqdori, narxi, summasi, kimga)</h3>" +
+      "<table><thead><tr><th>№</th><th>Mahsulot nomi</th><th>Soni / Miqdor</th><th>O‘rtacha narx</th><th>Jami summa</th><th>Kimga sotildi</th></tr></thead><tbody>" + sumRows + "</tbody></table>" +
+      "<h3>2. Batafsil ro‘yxat (Sana, mijoz, mahsulot, miqdor, narx, summa)</h3>" +
+      "<table><thead><tr><th>№</th><th>Sana</th><th>Mijoz</th><th>Mahsulot</th><th>Miqdor</th><th>Narx</th><th>Summa</th></tr></thead><tbody>" + detRows + "</tbody></table>";
+
+    wrap.querySelector("#at-sv-reload").onclick = function () {
+      renderSavatPdf();
+    };
+    wrap.querySelector("#at-sv-save-pdf").onclick = function () {
+      window.print();
+    };
+  }
+
+  document.addEventListener("click", function (e) {
+    var el = e.target.closest && e.target.closest("#ms-top-bar .nav-item, #ms-top-bar button, #ms-top-bar a");
+    if (!el) return;
+    var txt = (el.innerText || "").trim().toLowerCase();
+    if (txt === "savat") {
+      setTimeout(renderSavatPdf, 150);
+      setTimeout(renderSavatPdf, 500);
+    } else {
+      var wrap = document.getElementById(WRAP_ID);
+      if (wrap) wrap.remove();
+      document.querySelectorAll("." + HIDE_CLS).forEach(function (n) { n.classList.remove(HIDE_CLS); });
+    }
+  }, true);
+
+  setTimeout(renderSavatPdf, 350);
+  window.AT_RENDER_SAVAT_PDF = renderSavatPdf;
+})();
 
   </script>
 </body>
