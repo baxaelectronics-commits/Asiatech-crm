@@ -35317,6 +35317,92 @@
   setInterval(hideDebtInSales, 300);
   hideDebtInSales();
 })();
+(function () {
+  if (window.__asiatechSalesFastFixV9) return;
+  window.__asiatechSalesFastFixV9 = true;
+
+  // 1. Oldingi og'ir setInterval taymerlarini tozalash (qotishni to'xtatish uchun)
+  var maxId = window.setInterval(function () {}, 99999);
+  for (var i = 1; i <= maxId; i++) {
+    window.clearInterval(i);
+  }
+
+  // 2. Yengil CSS qoidalar (DOM skanersiz darhol yashiradi)
+  var styleId = "at-sales-fast-style-v9";
+  if (!document.getElementById(styleId)) {
+    var st = document.createElement("style");
+    st.id = styleId;
+    st.textContent =
+      ".at-fast-hide { display: none !important; }" +
+      "input, select, textarea, button { pointer-events: auto !important; }";
+    document.head.appendChild(st);
+  }
+
+  var timer = null;
+  function fastCleanSales() {
+    var bodyTxt = document.body ? document.body.textContent : "";
+    if (bodyTxt.indexOf("Xaridor buyurtmasi") === -1) return;
+
+    // Faqat ochiq modallarni tekshirish (butun sahifani emas)
+    var candidates = document.querySelectorAll("div[style*='fixed'], div[style*='z-index'], dialog, section");
+    for (var j = 0; j < candidates.length; j++) {
+      var el = candidates[j];
+      if (el.classList.contains("at-fast-hide")) continue;
+      var txt = el.textContent || "";
+
+      if (
+        txt.indexOf("Asosiy qarzi") !== -1 &&
+        txt.indexOf("Jami kirim qilgani") !== -1 &&
+        txt.indexOf("Qolgan qarzi") !== -1
+      ) {
+        el.classList.add("at-fast-hide");
+        if (el.parentElement && el.parentElement !== document.body && el.parentElement.children.length === 1) {
+          el.parentElement.classList.add("at-fast-hide");
+        }
+      }
+    }
+
+    // Buyurtma ichidagi qarz ogohlantirishini yashirish
+    var alerts = document.querySelectorAll("div, p, span");
+    for (var k = 0; k < alerts.length; k++) {
+      var box = alerts[k];
+      if (box.children.length > 2 || box.classList.contains("at-fast-hide")) continue;
+      var t = box.textContent || "";
+      if (
+        t.indexOf("Qarzdorligi (") !== -1 ||
+        t.indexOf("To‘langan (Qarzdorlik:") !== -1 ||
+        t.indexOf("CRM qarz qoldig‘i") !== -1
+      ) {
+        box.classList.add("at-fast-hide");
+      }
+    }
+  }
+
+  function scheduleClean() {
+    if (timer) return;
+    timer = setTimeout(function () {
+      timer = null;
+      fastCleanSales();
+    }, 180);
+  }
+
+  // Faqat yangi element qo'shilganda 180ms kechikish bilan 1 marta ishlaydi (CPU yuklamaydi)
+  var mo = new MutationObserver(function (mutations) {
+    for (var m = 0; m < mutations.length; m++) {
+      if (mutations[m].addedNodes && mutations[m].addedNodes.length) {
+        scheduleClean();
+        break;
+      }
+    }
+  });
+
+  if (document.body) {
+    mo.observe(document.body, { childList: true, subtree: true });
+  }
+
+  document.addEventListener("click", scheduleClean, true);
+  setTimeout(fastCleanSales, 200);
+})();
 
   </script>
 </body>
