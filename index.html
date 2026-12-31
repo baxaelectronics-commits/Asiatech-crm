@@ -33989,6 +33989,197 @@
 
   setTimeout(clean680InOrder, 150);
 })();
+(function () {
+  if (window.__asiatechManualDiscountV21) return;
+  window.__asiatechManualDiscountV21 = true;
+
+  var OVERRIDES = {}; // key: "orderNo|rowNo" -> { type: "sum" | "pct", value: number }
+
+  function num(v) {
+    var n = parseFloat(String(v || "0").replace(/[^\d.-]/g, ""));
+    return isFinite(n) ? n : 0;
+  }
+
+  function fmt(n) {
+    return Math.max(0, Math.round(n || 0)).toLocaleString("ru-RU") + " so‘m";
+  }
+
+  function getOrderNo(modal) {
+    var inp = modal.querySelector("input[value='570'], input[placeholder*='№']");
+    if (inp && inp.value) return String(inp.value).trim();
+    var m = (modal.textContent || "").match(/Xaridor buyurtmasi\s*№?\s*(\d+)/i);
+    return m ? m[1] : "default";
+  }
+
+  function getOrderModal() {
+    var els = document.querySelectorAll("div,section,dialog");
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (el.offsetWidth > 500 && (el.textContent || "").indexOf("Xaridor buyurtmasi") !== -1) {
+        return el;
+      }
+    }
+    return null;
+  }
+
+  function findDiscountCell(tr) {
+    var cells = Array.from(tr.children || []);
+    for (var i = 0; i < cells.length; i++) {
+      var txt = (cells[i].textContent || "").replace(/\s+/g, " ").trim();
+      if (
+        cells[i].dataset.atDiscCell === "1" ||
+        /680[\s.]?000\s*so/i.test(txt) ||
+        (cells[i].style && cells[i].style.color === "rgb(220, 38, 38)")
+      ) {
+        return cells[i];
+      }
+    }
+    // Zaxira: Summa ustunidan oldingi katak
+    if (cells.length >= 6) return cells[cells.length - 3];
+    return null;
+  }
+
+  function findSumCell(tr, discCell) {
+    var cells = Array.from(tr.children || []);
+    var idx = discCell ? cells.indexOf(discCell) : -1;
+    if (idx !== -1 && cells[idx + 1]) return cells[idx + 1];
+    if (cells.length >= 5) return cells[cells.length - 2];
+    return null;
+  }
+
+  function ensureRowControls(tr, orderNo, rowIndex) {
+    var discCell = findDiscountCell(tr);
+    if (!discCell) return null;
+    discCell.dataset.atDiscCell = "1";
+
+    var key = orderNo + "|" + rowIndex;
+    if (!OVERRIDES[key]) {
+      OVERRIDES[key] = { type: "sum", value: 0 };
+    }
+
+    var ctrl = discCell.querySelector(".at-disc-ctrl");
+    if (!ctrl) {
+      discCell.innerHTML = "";
+      ctrl = document.createElement("div");
+      ctrl.className = "at-disc-ctrl";
+      ctrl.style.cssText = "display:flex;align-items:center;gap:4px;justify-content:flex-end;";
+
+      var sel = document.createElement("select");
+      sel.className = "at-disc-type";
+      sel.style.cssText = "padding:3px 4px;border:1px solid #cbd5e1;border-radius:5px;font-size:12px;background:#fff;";
+      sel.innerHTML = "<option value='sum'>so‘m</option><option value='pct'>%</option>";
+
+      var inp = document.createElement("input");
+      inp.type = "number";
+      inp.min = "0";
+      inp.step = "500";
+      inp.className = "at-disc-val";
+      inp.style.cssText = "width:84px;padding:4px 6px;border:1px solid #cbd5e1;border-radius:5px;font-size:12px;text-align:right;color:#0f172a;background:#fff;";
+
+      var badge = document.createElement("span");
+      badge.className = "at-disc-badge";
+      badge.style.cssText = "font-size:11px;color:#0f172a;white-space:nowrap;min-width:66px;text-align:right;";
+
+      ctrl.appendChild(sel);
+      ctrl.appendChild(inp);
+      ctrl.appendChild(badge);
+      discCell.appendChild(ctrl);
+
+      var onChange = function () {
+        OVERRIDES[key] = {
+          type: sel.value === "pct" ? "pct" : "sum",
+          value: Math.max(0, num(inp.value))
+        };
+        recalcModal();
+      };
+      sel.addEventListener("change", onChange);
+      inp.addEventListener("input", onChange);
+    }
+
+    var ov = OVERRIDES[key];
+    var selEl = ctrl.querySelector(".at-disc-type");
+    var inpEl = ctrl.querySelector(".at-disc-val");
+    if (selEl && selEl.value !== ov.type) selEl.value = ov.type;
+    if (inpEl && document.activeElement !== inpEl && num(inpEl.value) !== ov.value) {
+      inpEl.value = String(ov.value);
+    }
+
+    return { ov: ov, badge: ctrl.querySelector(".at-disc-badge"), discCell: discCell };
+  }
+
+  function recalcModal() {
+    var modal = getOrderModal();
+    if (!modal) return;
+
+    var orderNo = getOrderNo(modal);
+    var rows = Array.from(modal.querySelectorAll("tbody tr, tr")).filter(function (tr) {
+      return tr.querySelectorAll("input[type='number']").length >= 2;
+    });
+
+    var subtotal = 0;
+    var discountTotal = 0;
+
+    rows.forEach(function (tr, i) {
+      var nums = tr.querySelectorAll("input[type='number']");
+      var qty = Math.max(1, num(nums[0].value));
+      var price = Math.max(0, num(nums[1].value));
+      var baseSum = qty * price;
+
+      var info = ensureRowControls(tr, orderNo, i + 1);
+      var discAmt = 0;
+      if (info) {
+        if (info.ov.type === "pct") {
+          discAmt = Math.min(baseSum, (baseSum * Math.min(100, info.ov.value)) / 100);
+        } else {
+          discAmt = Math.min(baseSum, info.ov.value);
+        }
+        info.badge.textContent = fmt(discAmt);
+        info.badge.style.color = discAmt > 0 ? "#b91c1c" : "#0f172a";
+      }
+
+      var finalSum = Math.max(0, baseSum - discAmt);
+      subtotal += baseSum;
+      discountTotal += discAmt;
+
+      var sumCell = findSumCell(tr, info && info.discCell);
+      if (sumCell && !sumCell.querySelector("input")) {
+        sumCell.textContent = fmt(finalSum);
+        sumCell.style.color = "#0f172a";
+      }
+    });
+
+    var netTotal = Math.max(0, subtotal - discountTotal);
+    var nodes = modal.querySelectorAll("div,span,b,strong");
+    for (var j = 0; j < nodes.length; j++) {
+      var el = nodes[j];
+      if (el.children.length > 0) continue;
+      var t = (el.textContent || "").trim();
+      if (/^Oraliq jami:/i.test(t)) el.textContent = "Oraliq jami: " + fmt(subtotal);
+      if (/^Umumiy summa:/i.test(t)) el.textContent = "Umumiy summa: " + fmt(netTotal);
+      if (/Skidkalar:/i.test(t) && t.indexOf("|") === -1) {
+        el.textContent = "Skidkalar: " + fmt(discountTotal);
+      }
+    }
+  }
+
+  var timer = null;
+  function scheduleRecalc() {
+    clearTimeout(timer);
+    timer = setTimeout(recalcModal, 90);
+  }
+
+  document.addEventListener("input", function (e) {
+    if (e.target && e.target.closest && e.target.closest(".at-disc-ctrl")) return;
+    scheduleRecalc();
+  }, true);
+
+  document.addEventListener("click", function (e) {
+    if (e.target && e.target.closest && e.target.closest(".at-disc-ctrl")) return;
+    scheduleRecalc();
+  }, true);
+
+  setTimeout(recalcModal, 180);
+})();
 
   </script>
 </body>
