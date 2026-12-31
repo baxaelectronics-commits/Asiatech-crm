@@ -33375,6 +33375,85 @@
     }
   }, true);
 })();
+(function () {
+  if (window.__asiatechDynamicReceiptHookV5) return;
+  window.__asiatechDynamicReceiptHookV5 = true;
+
+  var DEFAULT_PHONE = "+998777772268";
+  var OLD_PHONE_RE = /\+998[\s-]*99[\s-]*596[\s-]*61[\s-]*22/g;
+
+  function getSavedTpl() {
+    try {
+      var raw = localStorage.getItem("asiatech_receipt_tpl_v1");
+      var obj = raw ? JSON.parse(raw) : {};
+      if (!obj.phone) obj.phone = DEFAULT_PHONE;
+      return obj;
+    } catch (e) {
+      return { phone: DEFAULT_PHONE };
+    }
+  }
+
+  function replaceReceiptHtml(html) {
+    if (typeof html !== "string") return html;
+    var tpl = getSavedTpl();
+    var phone = (tpl.phone || DEFAULT_PHONE).trim();
+    var out = html.replace(OLD_PHONE_RE, phone);
+    out = out.replace(/(To['’]lovingiz uchun rahmat![\s\S]{0,120}?Tel:\s*)(\+998[\d\s-]+)/gi, "$1" + phone);
+    if (tpl.footer) {
+      out = out.replace(/Cheksi?\s+tekshirish uchun QR kodni skanerlang/gi, tpl.footer);
+    }
+    if (tpl.branch) {
+      out = out.replace(/Uzun tumani ASIA TECH/g, tpl.branch);
+    }
+    return out;
+  }
+
+  // 1. iframe ichiga yozilayotgan chek HTML ni yozilish vaqtida almashtirish
+  var origWrite = Document.prototype.write;
+  Document.prototype.write = function () {
+    var args = Array.prototype.slice.call(arguments).map(replaceReceiptHtml);
+    return origWrite.apply(this, args);
+  };
+
+  var origWriteln = Document.prototype.writeln;
+  Document.prototype.writeln = function () {
+    var args = Array.prototype.slice.call(arguments).map(replaceReceiptHtml);
+    return origWriteln.apply(this, args);
+  };
+
+  // 2. innerHTML orqali yaratiladigan cheklarni yozilish vaqtida almashtirish
+  var desc = Object.getOwnPropertyDescriptor(Element.prototype, "innerHTML");
+  if (desc && desc.set) {
+    Object.defineProperty(Element.prototype, "innerHTML", {
+      configurable: true,
+      get: desc.get,
+      set: function (val) {
+        if (typeof val === "string" && (OLD_PHONE_RE.test(val) || /To['’]lovingiz uchun rahmat/i.test(val))) {
+          val = replaceReceiptHtml(val);
+        }
+        return desc.set.call(this, val);
+      }
+    });
+  }
+
+  // 3. Sahifada mavjud matnlarni ham yangilash
+  function patchExisting() {
+    var phone = (getSavedTpl().phone || DEFAULT_PHONE).trim();
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    var n;
+    while ((n = walker.nextNode())) {
+      if (n.nodeValue && OLD_PHONE_RE.test(n.nodeValue)) {
+        n.nodeValue = n.nodeValue.replace(OLD_PHONE_RE, phone);
+      }
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", patchExisting);
+  } else {
+    patchExisting();
+  }
+})();
 
   </script>
 </body>
