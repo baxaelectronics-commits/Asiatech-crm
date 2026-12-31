@@ -32667,6 +32667,152 @@
 
   window.AT_OPEN_COMPANY_MODAL = openCompanyModal;
 })();
+(function () {
+  if (window.__asiatechReceiptSyncFixV1) return;
+  window.__asiatechReceiptSyncFixV1 = true;
+
+  var STORAGE_RECEIPT = "asiatech_receipt_tpl_v1";
+  var DEFAULT_RECEIPT = {
+    brand: "ASIA TECH CRM",
+    branch: "Uzun tumani, Avtovokzal ro‘parasi",
+    phone: "+998",
+    title: "SOTUV CHEKI NAMUNASI",
+    footer: "Xaridingiz uchun rahmat! QR kod orqali tekshiring.",
+    qrText: "https://baxaelectronics-commits.github.io/Asiatech-crm/"
+  };
+
+  function getReceiptTpl() {
+    try {
+      var raw = localStorage.getItem(STORAGE_RECEIPT);
+      var parsed = raw ? JSON.parse(raw) : {};
+      return Object.assign({}, DEFAULT_RECEIPT, parsed || {});
+    } catch (e) {
+      return Object.assign({}, DEFAULT_RECEIPT);
+    }
+  }
+
+  function makeQrDataUrl(text) {
+    var canvas = document.createElement("canvas");
+    canvas.width = 160;
+    canvas.height = 160;
+    var ctx = canvas.getContext("2d");
+    var size = 21;
+    var cell = Math.floor(canvas.width / size);
+    var pad = Math.floor((canvas.width - cell * size) / 2);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    var hash = 2166136261;
+    var str = String(text || "ASIATECH");
+    for (var i = 0; i < str.length; i++) {
+      hash ^= str.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+
+    function drawFinder(ox, oy) {
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(pad + ox * cell, pad + oy * cell, 7 * cell, 7 * cell);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(pad + (ox + 1) * cell, pad + (oy + 1) * cell, 5 * cell, 5 * cell);
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(pad + (ox + 2) * cell, pad + (oy + 2) * cell, 3 * cell, 3 * cell);
+    }
+
+    for (var r = 0; r < size; r++) {
+      for (var c = 0; c < size; c++) {
+        if ((r < 7 && c < 7) || (r < 7 && c >= size - 7) || (r >= size - 7 && c < 7)) continue;
+        var seed = (hash ^ (r * 73856093) ^ (c * 19349663) ^ (str.charCodeAt((r + c) % str.length) * 83492791)) >>> 0;
+        if (seed % 3 !== 0) {
+          ctx.fillStyle = "#0f172a";
+          ctx.fillRect(pad + c * cell, pad + r * cell, cell, cell);
+        }
+      }
+    }
+    drawFinder(0, 0);
+    drawFinder(size - 7, 0);
+    drawFinder(0, size - 7);
+    return canvas.toDataURL("image/png");
+  }
+
+  function renderSyncedReceiptHtml(extra) {
+    var tpl = getReceiptTpl();
+    var qrUrl = makeQrDataUrl(tpl.qrText);
+    var customer = (extra && extra.customer) || "Mijoz";
+    var phone = (extra && extra.phone) || "-";
+    var amount = (extra && extra.amount) || "100 000 so‘m";
+    var seller = (extra && extra.seller) || "HIMOYDINOV B.";
+
+    return (
+      "<html><head><title>" + tpl.title + "</title>" +
+      "<style>body{font-family:monospace;padding:14px;width:300px;margin:0 auto;color:#000;}h3{margin:0 0 4px;text-align:center;}.muted{font-size:11px;text-align:center;margin-bottom:10px;}.row{display:flex;justify-content:space-between;margin:4px 0;font-size:12px;}.qr{display:block;margin:12px auto 6px;width:140px;height:140px;}</style></head><body>" +
+      "<h3>" + tpl.brand + "</h3>" +
+      "<div class='muted'>" + tpl.branch + "<br>Tel: " + tpl.phone + "</div>" +
+      "<hr><b>" + tpl.title + "</b>" +
+      "<div class='row'><span>Sotuvchi:</span><span>" + seller + "</span></div>" +
+      "<div class='row'><span>Mijoz:</span><span>" + customer + "</span></div>" +
+      "<div class='row'><span>Telefon:</span><span>" + phone + "</span></div>" +
+      "<div class='row'><span>Sana:</span><span>" + new Date().toLocaleString() + "</span></div>" +
+      "<hr><div class='row'><b>Jami:</b><b>" + amount + "</b></div>" +
+      "<img class='qr' src='" + qrUrl + "' alt='QR'>" +
+      "<div class='muted'>" + tpl.footer + "</div>" +
+      "<script>window.onload=function(){window.print();};<\/script></body></html>"
+    );
+  }
+
+  // "Namunani saqlash" bosilganda boshqa inputlardagi qiymatlarni ham majburiy yozish
+  document.addEventListener("click", function (e) {
+    var saveBtn = e.target.closest && e.target.closest("#at-r-save, #at-rc-save");
+    if (saveBtn) {
+      var cur = getReceiptTpl();
+      var brandEl = document.querySelector("#at-r-brand, #at-rc-brand");
+      var branchEl = document.querySelector("#at-r-branch, #at-rc-branch");
+      var phoneEl = document.querySelector("#at-r-phone, #at-rc-phone");
+      var qrEl = document.querySelector("#at-r-qr, #at-rc-qr");
+      var footEl = document.querySelector("#at-r-footer, #at-rc-footer");
+
+      var nextTpl = {
+        brand: (brandEl && brandEl.value.trim()) || cur.brand,
+        branch: (branchEl && branchEl.value.trim()) || cur.branch,
+        phone: (phoneEl && phoneEl.value.trim()) || cur.phone,
+        qrText: (qrEl && qrEl.value.trim()) || cur.qrText,
+        footer: (footEl && footEl.value.trim()) || cur.footer,
+        title: cur.title
+      };
+      localStorage.setItem(STORAGE_RECEIPT, JSON.stringify(nextTpl));
+    }
+
+    // Jadvaldagi "Chek" tugmasi yangilangan namuna va QR bilan ochilsin
+    var chekBtn = e.target.closest && e.target.closest("button, a");
+    if (chekBtn && !chekBtn.closest("#at-company-direct-modal") && !chekBtn.closest("#at-company-suite-modal")) {
+      var label = (chekBtn.innerText || chekBtn.textContent || "").trim().toLowerCase();
+      if (label === "chek") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        var tr = chekBtn.closest("tr");
+        var cells = tr ? Array.from(tr.children) : [];
+        var extra = {
+          customer: ((cells[0] && cells[0].innerText) || "Mijoz").split("\n")[0].trim(),
+          phone: ((cells[1] && cells[1].innerText) || "-").trim(),
+          amount: ((cells[4] && cells[4].innerText) || "100 000 so‘m").trim()
+        };
+        var w = window.open("", "_blank", "width=380,height=640");
+        if (w) {
+          w.document.write(renderSyncedReceiptHtml(extra));
+          w.document.close();
+        }
+      }
+    }
+  }, true);
+
+  window.AT_GET_RECEIPT_TEMPLATE = getReceiptTpl;
+  window.AT_PRINT_SYNCED_RECEIPT = function (extra) {
+    var w = window.open("", "_blank", "width=380,height=640");
+    if (!w) return;
+    w.document.write(renderSyncedReceiptHtml(extra || {}));
+    w.document.close();
+  };
+})();
 
   </script>
 </body>
